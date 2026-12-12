@@ -1,0 +1,313 @@
+{
+  "bookends": {
+    "lm_head": [
+      248320,
+      2048
+    ],
+    "embed_tokens": [
+      248320,
+      2048
+    ],
+    "hyper_connection_mixer.hc_norm": [
+      8192
+    ],
+    "hyper_connection_mixer.input_mix_weight_down": [
+      256,
+      8192
+    ],
+    "hyper_connection_mixer.input_mix_weight_up": [
+      8192,
+      256
+    ]
+  },
+  "common": {
+    "attn_hyper_connection.hc_norm": [
+      8192
+    ],
+    "attn_hyper_connection.input_mix_weight_down": [
+      260,
+      8192
+    ],
+    "attn_hyper_connection.input_mix_weight_up": [
+      8192,
+      256
+    ],
+    "mlp.gate": [
+      256,
+      2048
+    ],
+    "mlp.shared_expert.down_proj": [
+      2048,
+      512
+    ],
+    "mlp.shared_expert.gate_proj": [
+      512,
+      2048
+    ],
+    "mlp.shared_expert.up_proj": [
+      512,
+      2048
+    ],
+    "mlp.shared_expert_gate": [
+      1,
+      2048
+    ],
+    "mlp.switch_mlp.down_proj": [
+      256,
+      2048,
+      512
+    ],
+    "mlp.switch_mlp.gate_proj": [
+      256,
+      512,
+      2048
+    ],
+    "mlp.switch_mlp.up_proj": [
+      256,
+      512,
+      2048
+    ],
+    "mlp_hyper_connection.hc_norm": [
+      8192
+    ],
+    "mlp_hyper_connection.input_mix_weight_down": [
+      260,
+      8192
+    ],
+    "mlp_hyper_connection.input_mix_weight_up": [
+      8192,
+      256
+    ]
+  },
+  "delta": {
+    "linear_attn.A_log": [
+      32
+    ],
+    "linear_attn.conv1d": [
+      8192,
+      4,
+      1
+    ],
+    "linear_attn.dt_bias": [
+      32
+    ],
+    "linear_attn.in_proj_a": [
+      32,
+      2048
+    ],
+    "linear_attn.in_proj_b": [
+      32,
+      2048
+    ],
+    "linear_attn.in_proj_qkv": [
+      8192,
+      2048
+    ],
+    "linear_attn.in_proj_z": [
+      4096,
+      2048
+    ],
+    "linear_attn.norm": [
+      128
+    ],
+    "linear_attn.out_proj": [
+      2048,
+      4096
+    ]
+  },
+  "ple": {
+    "ple.conv1d": [
+      8192,
+      4,
+      1
+    ],
+    "ple.key_proj": [
+      8192,
+      2048
+    ],
+    "ple.norm_conv": [
+      8192
+    ],
+    "ple.norm_key": [
+      8192
+    ],
+    "ple.norm_query": [
+      8192
+    ],
+    "ple.ple_embedding.ngram_embedding.0": [
+      10000019,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.1": [
+      10000079,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.10": [
+      10000247,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.11": [
+      10000253,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.12": [
+      10000261,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.13": [
+      10000271,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.14": [
+      10000303,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.15": [
+      10000339,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.2": [
+      10000103,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.3": [
+      10000121,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.4": [
+      10000139,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.5": [
+      10000141,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.6": [
+      10000169,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.7": [
+      10000189,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.8": [
+      10000223,
+      128
+    ],
+    "ple.ple_embedding.ngram_embedding.9": [
+      10000229,
+      128
+    ],
+    "ple.value_proj": [
+      2048,
+      2048
+    ]
+  },
+  "sparse": {
+    "self_attn.indexer.index_qk_proj": [
+      640,
+      2048
+    ],
+    "self_attn.indexer.k_layernorm": [
+      128
+    ],
+    "self_attn.indexer.q_layernorm": [
+      128
+    ],
+    "self_attn.k_norm": [
+      256
+    ],
+    "self_attn.k_proj": [
+      512,
+      2048
+    ],
+    "self_attn.o_proj": [
+      2048,
+      4096
+    ],
+    "self_attn.q_norm": [
+      256
+    ],
+    "self_attn.q_proj": [
+      8192,
+      2048
+    ],
+    "self_attn.v_proj": [
+      512,
+      2048
+    ]
+  },
+  "vision": {
+    "blocks.*.attn.proj.bias": [
+      1152
+    ],
+    "blocks.*.attn.proj": [
+      1152,
+      1152
+    ],
+    "blocks.*.attn.qkv.bias": [
+      3456
+    ],
+    "blocks.*.attn.qkv": [
+      3456,
+      1152
+    ],
+    "blocks.*.mlp.linear_fc1.bias": [
+      4304
+    ],
+    "blocks.*.mlp.linear_fc1": [
+      4304,
+      1152
+    ],
+    "blocks.*.mlp.linear_fc2.bias": [
+      1152
+    ],
+    "blocks.*.mlp.linear_fc2": [
+      1152,
+      4304
+    ],
+    "blocks.*.norm1.bias": [
+      1152
+    ],
+    "blocks.*.norm1": [
+      1152
+    ],
+    "blocks.*.norm2.bias": [
+      1152
+    ],
+    "blocks.*.norm2": [
+      1152
+    ],
+    "merger.linear_fc1.bias": [
+      4608
+    ],
+    "merger.linear_fc1": [
+      4608,
+      4608
+    ],
+    "merger.linear_fc2.bias": [
+      2048
+    ],
+    "merger.linear_fc2": [
+      2048,
+      4608
+    ],
+    "merger.norm.bias": [
+      1152
+    ],
+    "merger.norm": [
+      1152
+    ],
+    "patch_embed.proj.bias": [
+      1152
+    ],
+    "patch_embed.proj": [
+      1152,
+      1536
+    ],
+    "pos_embed": [
+      2304,
+      1152
+    ]
+  }
+}

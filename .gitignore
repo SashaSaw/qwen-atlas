@@ -1,0 +1,9 @@
+node_modules/
+.cache/
+.venv/
+__pycache__/
+artifacts/
+.DS_Store
+*.zip
+*.qwen.json
+*.safetensors

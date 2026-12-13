@@ -6,6 +6,18 @@ Explore [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) one token at 
 
 ![The token fox passes through a turquoise input, forty blue and violet decoder sheets and a gold output head. The leading prediction is jumps.](docs/preview.png)
 
+## Open a layer in place
+
+Hover over any decoder sheet, or touch and hold it. The [label](docs/hover.png) points to that sheet. It shows its weight count, describes what it does and gives the leading expert’s share of the routed mix for the current token.
+
+**Scroll in or spread two fingers over the sheet.** Its input and output faces separate. The matrices between them fan out while the connections to the rest of the model stay attached. Click or tap a sheet for the same motion. [Watch the 17-second preview](docs/zoom.mp4).
+
+![Layer 20 expanded into attention, projections and experts, with layers 1 through 19 to its left and 21 through 40 to its right.](docs/expanded.png)
+
+All 39 other layers stay in the scene. Hover over an earlier or later sheet to compare it, then click it or zoom in on it to follow it. Switch **Only this layer** on for more space. Switch it off to bring the other layers back. Zoom out past the starting scale or press **Esc** to fold the layer back into the model.
+
+**Try comparing layers 15 and 20 on “fox”.** At layer 15, the 32 memory heads retain 81.2% of their previous state on average before the next write. At layer 20, the first attention head places 41.2% of its weight on “The”. The first percentage measures how much memory the gates preserve. The second measures where one head looks. Select the memory or attention matrix to check the individual heads.
+
 ## A five-minute tour
 
 1. Press **Play**. The first recording starts on the last token of “The quick brown fox”. The score for “ jumps” rounds to **51.3%**. Greedy decoding appends the top choice. The next pass starts with that token.
@@ -21,7 +33,12 @@ The **Field guide** includes a walkthrough and glossary. The information button 
 
 | Action | Mouse, touch or key |
 | --- | --- |
-| Orbit, pan, zoom | Drag, Shift-drag or right-drag, wheel or pinch |
+| Inspect a sheet | Hover or touch and hold |
+| Open a sheet | Wheel in, pinch outward, click or tap |
+| Browse layers by keyboard | Tab to the diagram, then use `←` or `→` and `Enter` |
+| Hide or show neighboring layers | **Only this layer** or `O` |
+| Return to Model view | Zoom out or press `Esc` |
+| Orbit, pan, zoom freely | Drag, Shift-drag or right-drag, wheel or pinch over empty space |
 | Reset camera | `R` |
 | Play and pause | `Space` |
 | Step backward or forward | `←` and `→` using the chosen word, token, layer or operation size |
@@ -56,7 +73,8 @@ Open [the local preview](http://127.0.0.1:4173) and reload after edits. The serv
 
 | Files | Purpose |
 | --- | --- |
-| `src/network.js`, `scene.js`, `gl.js`, `shaders.js`, `canvas.js` | 3D topology, camera, picking, GPU rendering and fallback |
+| `src/network.js`, `scene.js`, `gl.js`, `shaders.js`, `canvas.js` | 3D topology, camera, GPU rendering and fallback |
+| `src/unfold.js`, `spatial-labels.js`, `spatial.css` | Sheet expansion, wire attachments, picking and projected labels |
 | `src/model.js`, `main.js`, `menus.js` | Recording format, playback clock and navigation |
 | `src/flow.js`, `matrices.js`, `layers.js`, `math.js`, `probes.js` | Tensor graph, operation details and numerical probes |
 | `src/scale.js`, `guide.js` | Parameter map and field guide |
@@ -86,11 +104,18 @@ npm test
 npm run test:dev
 npx playwright install chromium webkit
 npm run test:browser
+npm run test:zoom
 npm run test:fallback
+npm run test:zoom -- --fallback
 npm run test:webkit
+npm run test:zoom -- --webkit
 ```
 
-The browser suite opens the finished file with networking disabled. It checks the camera, step controls, examples, CSV, numerical probes, expert routes, parameter counts and layouts from 320 to 1,920 pixels wide. **Settings → Reduce motion** freezes ambient movement. Browsers without WebGL2 use a canvas renderer with the same 3D camera and graph.
+The browser suite opens the finished file with networking disabled. It checks the camera, step controls, examples, CSV, numerical probes, expert routes, parameter counts and layouts from 320 to 1,920 pixels wide. Browsers without WebGL2 use a canvas renderer with the same 3D camera and graph.
+
+The zoom suite checks all 40 hover targets, the other 39 sheets around a selected layer, labels on cropped and rotated faces, interrupted zooms, keyboard controls, reduced motion, touch holds and two-finger gestures. The touch tests use Chromium’s touch emulation. **Settings → Reduce motion** skips the transition and freezes ambient movement. Its initial value follows the system preference.
+
+To regenerate the optional video and screenshots in `artifacts/`, install FFmpeg with libx264 and run `node scripts/zoom-preview.mjs`. The script opens the finished offline page in Chromium and samples its animations at 30 frames per second.
 
 With the optional model environment installed, `npm run test:live` records a new prompt, exports it and imports the result into the standalone page. Set `QWEN_MODEL` to use another checkpoint directory.
 

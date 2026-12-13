@@ -155,7 +155,7 @@ function update(force = false) {
       ['embed', 'attention', 'moe', 'output'].indexOf(frame.kind)
     ]
     if (state.view !== 'scale') {
-      scene.set(state.view, pass, state.cursor, frame.kind === 'moe')
+      scene.set(state.view, pass, state.cursor, frame.kind === 'moe', state.playing, ex)
       if (!state.collapsed) {
         if (
           force ||
@@ -189,7 +189,7 @@ function update(force = false) {
     }
     $('#layer-name').textContent = `Layer ${two(state.cursor)} · ${layerName(state.cursor)}`
     $('#layer-stats').innerHTML =
-      `<span>${sparse(state.cursor) ? '16 query heads · 2 KV heads' : '16 QK heads · 32 V heads'}</span><i></i><span>8 routed experts + 1 shared</span>`
+      `<span>16 ${sparse(state.cursor) ? 'query' : 'QK'}<span class="layer-extra"> heads</span> · ${sparse(state.cursor) ? '2 KV' : '32 V'}<span class="layer-extra"> heads</span></span><i></i><span>8 <span class="layer-extra">routed </span>experts + 1 shared</span>`
     $('[data-action=back]').disabled = state.tick <= 0
     $('[data-action=next]').disabled = state.tick >= maxTick(ex)
     scene.dirty = true
@@ -247,9 +247,12 @@ function stepBy(dir, unit = state.step) {
 }
 function selectPart(id) {
   playing(false)
-  if (id.startsWith('layer-')) {
-    seek(frame.index * STAGES + A(+id.slice(6)))
-    changeView('layer')
+  if (id === 'overview') {
+    changeView('model')
+  } else if (id.startsWith('layer-')) {
+    const n = +id.slice(6)
+    if (frame.layer !== n || frame.stage === 0 || frame.stage === FINAL) seek(frame.index * STAGES + A(n))
+    if (state.view !== 'layer') changeView('layer')
   } else if (id === 'token') {
     seek(frame.index * STAGES)
     dialog.open('vector')
@@ -278,6 +281,7 @@ function selectPart(id) {
   }
 }
 function changeView(view) {
+  const previous = state.view
   state.view = view
   playing(false)
   for (const button of $$('[data-view]')) {
@@ -295,11 +299,24 @@ function changeView(view) {
   $('#model-title').hidden = layer
   $('#layer-title').hidden = !layer
   $('#layers-menu').hidden = !layer
+  $('#layer-alone').hidden = !layer
+  scene.clearHover()
   if (state.view !== 'scale') revealToken()
   if (layer && (frame.stage === 0 || frame.stage === FINAL))
     state.tick = frame.index * STAGES + A(state.cursor)
   update(true)
   scene.resize()
+  if (!scene.reduce && previous !== view && previous !== 'scale' && !scale) {
+    for (const target of [layer ? $('#layer-title') : $('#model-title'), inspector]) {
+      target.animate(
+        [
+          { opacity: 0.48, transform: 'translateY(5px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ],
+        { duration: 290, easing: 'cubic-bezier(.2,.75,.24,1)' },
+      )
+    }
+  }
 }
 
 const renderScale = scaleView($('#parameters'), { read, seek, navigate: changeView, open: dialog.open })
@@ -324,6 +341,10 @@ async function fullscreen() {
 }
 function act(action) {
   switch (action) {
+    case 'isolate':
+      scene.isolate(!scene.isolated)
+      $('#layer-alone').setAttribute('aria-checked', scene.isolated)
+      break
     case 'plus':
       scene.zoom(1.23)
       break
@@ -430,7 +451,15 @@ document.addEventListener('keydown', e => {
     if (!e.repeat || ['plus', 'minus'].includes(action)) act(action)
   } else if (key === 'arrowleft' || key === 'arrowright') {
     stepBy(key === 'arrowleft' ? -1 : 1, e.shiftKey ? 'layer' : state.step)
-  } else if (key === 'l') scene.setLabels(!scene.showLabels)
+  } else if (key === 'o' && state.view === 'layer') act('isolate')
+  else if (
+    key === 'escape' &&
+    state.view === 'layer' &&
+    !document.body.classList.contains('focus-mode') &&
+    !document.fullscreenElement
+  )
+    changeView('model')
+  else if (key === 'l') scene.setLabels(!scene.showLabels)
   else if (key === 'escape' && document.body.classList.contains('focus-mode')) fullscreen()
   else if (key === 'end') seek(maxTick(trace()))
   else return

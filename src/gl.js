@@ -46,6 +46,7 @@ function makeWires(graph, uniforms) {
   const m = makeShader(shaders.wireVertex, shaders.wireFragment, uniforms, shared)
   const wires = new THREE.LineSegments(g, m)
   wires.renderOrder = 1
+  wires.frustumCulled = false
   return wires
 }
 
@@ -94,6 +95,47 @@ function makeLights(graph, uniforms) {
   dots.renderOrder = 2
   dots.frustumCulled = false
   return dots
+}
+
+// Keep the allocated geometry and its existing shader between views. The
+// CPU updates the curve control points only while the topology moves.
+function updateCurves({ wires, lights, graph }) {
+  const lines = wires.geometry.attributes
+  const particles = lights.geometry.attributes
+  const pos = lines.position.array,
+    colors = lines.color.array
+  let i = 0,
+    j = 0
+  for (const w of graph.cables) {
+    const { a, b, c, d, gain } = w.pose
+    const n = Math.abs(w.d[0] - w.a[0]) > 0.7 ? 22 : 5
+    for (let v = 0; v < n * 2; v++, i++) {
+      const t = ((v + 1) >> 1) / n,
+        u = 1 - t
+      const aa = u * u * u,
+        bb = 3 * u * u * t,
+        cc = 3 * u * t * t,
+        dd = t * t * t
+      for (let k = 0; k < 3; k++) pos[i * 3 + k] = aa * a[k] + bb * b[k] + cc * c[k] + dd * d[k]
+      colors[i * 4 + 3] = w.alpha * gain
+    }
+    if (!w.spark) continue
+    for (let halo = 0; halo < 2; halo++, j++) {
+      particles.position.setXYZ(j, ...a)
+      particles.control1.setXYZ(j, ...b)
+      particles.control2.setXYZ(j, ...c)
+      particles.end.setXYZ(j, ...d)
+      particles.color.setW(j, (0.68 + 1.8 * w.alpha) * (halo ? 0.26 : 1) * Math.min(1, gain))
+    }
+  }
+  for (const d of graph.dots) {
+    particles.position.setXYZ(j, ...d.pose.p)
+    particles.color.setW(j, d.intensity * d.pose.gain)
+    j++
+  }
+  lines.position.needsUpdate = lines.color.needsUpdate = true
+  for (const field of ['position', 'control1', 'control2', 'end', 'color'])
+    particles[field].needsUpdate = true
 }
 
 function makePlate(p, clock) {
@@ -192,23 +234,28 @@ export class Renderer {
     this.resources.clear()
     this.scene.clear()
   }
-  load(graph) {
+  load(graph, detail) {
     this.scene.clear()
-    this.graph = graph
-    if (!this.resources.has(graph)) {
-      const plates = graph.plates.map(p => makePlate(p, this.shared.time))
-      const meshes = plates.map(p => p.mesh)
-      this.resources.set(graph, {
-        plates,
-        meshes,
-        wires: makeWires(graph, this.shared),
-        lights: makeLights(graph, this.shared),
-      })
+    this.groups = []
+    this.meshes = []
+    for (const item of [graph, detail]) {
+      if (!item) continue
+      if (!this.resources.has(item)) {
+        const plates = item.plates.map(p => makePlate(p, this.shared.time))
+        const meshes = plates.map(p => p.mesh)
+        this.resources.set(item, {
+          graph: item,
+          plates,
+          meshes,
+          wires: makeWires(item, this.shared),
+          lights: makeLights(item, this.shared),
+        })
+      }
+      const group = this.resources.get(item)
+      this.groups.push(group)
+      this.meshes.push(...group.meshes)
+      this.scene.add(...group.meshes, group.wires, group.lights)
     }
-    const { plates, meshes, wires, lights } = this.resources.get(graph)
-    this.plates = plates
-    this.meshes = meshes
-    this.scene.add(...meshes, wires, lights)
   }
   size(w, h, dpr) {
     this.dpr = dpr
@@ -225,10 +272,12 @@ export class Renderer {
   }
   select(x, y, camera) {
     this.pick.setFromCamera({ x, y }, camera)
-    return this.pick.intersectObjects(this.meshes, false)[0]?.object.userData.part
+    return this.pick
+      .intersectObjects(this.meshes, false)
+      .find(hit => hit.object.visible && hit.object.userData.part.pose.opacity > 0.15)?.object.userData.part
   }
-  update(pass, layer, subset) {
-    for (const { p, texture } of this.plates) {
+  update(graph, pass, layer, subset) {
+    for (const { p, texture } of this.resources.get(graph).plates) {
       if (subset && !subset.includes(p.layer)) continue
       textureBytes(p, pass, layer, texture.image.data)
       texture.needsUpdate = true
@@ -240,15 +289,30 @@ export class Renderer {
     this.shared.playing.value = state.playing ? 1 : 0
     this.shared.pScale.value = this.dpr * clamp(state.scale / 47, 0.4, 2.3)
     this.shared.density.value = clamp((state.scale * this.dpr) / 46, 0.32, 1.35)
-    for (const { p, uniforms, mesh } of this.plates) {
-      const hover = state.hover === p.id
-      if (p.layer) {
-        const focus = p.layer === state.current ? 1.085 : 1
-        mesh.scale.set(p.w, p.h * focus, p.d * focus)
+    for (const group of this.groups) {
+      const { graph, plates, wires, lights } = group
+      const outer = graph.mode === 'model'
+      wires.visible = lights.visible = graph.visible
+      if (graph.visible && graph.revision !== group.revision) {
+        updateCurves(group)
+        group.revision = graph.revision
       }
-      const glow = p.layer ? p.layer === state.current : state.current && Math.abs(p.t - state.phase) < 0.1
-      uniforms.highlight.value = hover ? 1 : glow ? 0.82 : 0
-      uniforms.energy.value = state.playing ? Math.exp(-(((p.t - state.phase) * 16) ** 2)) : 0
+      for (const { p, uniforms, mesh } of plates) {
+        const { x, y, z, w, h, d, opacity } = p.pose
+        mesh.visible = graph.visible && opacity > 0.001
+        if (!mesh.visible) continue
+        const hover = state.hover === p.id
+        mesh.position.set(x, y, z)
+        mesh.scale.set(w, h, d)
+        const glow = outer ? p.layer === state.current : state.current && Math.abs(p.t - state.phase) < 0.1
+        mesh.renderOrder = hover ? 3 : outer && glow ? 1 : 0
+        uniforms.intensity.value = (hover ? 1 : p.opacity) * opacity
+        uniforms.highlight.value = (hover ? 1 : glow ? 0.82 : 0) * opacity
+        uniforms.energy.value =
+          (outer && state.open > 0.5) || !state.playing
+            ? 0
+            : Math.exp(-(((p.t - state.phase) * 16) ** 2)) * opacity
+      }
     }
     const renderer = this.webgl
     renderer.setRenderTarget(this.targets[0])

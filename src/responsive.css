@@ -456,6 +456,7 @@ body.focus-mode #app:not(.scale-view) .navbar {
   }
   .stage-top {
     padding-top: 2px;
+    min-height: 51px;
   }
   .stage h1 {
     font-size: 23px;
@@ -861,7 +862,7 @@ body.focus-mode #app:not(.scale-view) .navbar {
     gap: 6px;
   }
   .stage {
-    height: clamp(310px, 42dvh, 385px);
+    height: clamp(365px, 42dvh, 405px);
   }
   #speed {
     padding-inline: 2px;
@@ -897,12 +898,17 @@ body.focus-mode #app:not(.scale-view) .navbar {
   .recording svg {
     display: none;
   }
+  .stage-top {
+    min-height: 57px;
+  }
   #layers-menu {
-    top: 28px;
+    top: 27px;
   }
   .is-layer .stage-top .model-stats {
-    white-space: normal;
-    max-width: 75%;
+    margin-top: 4px;
+  }
+  .layer-extra {
+    display: none;
   }
   .dialog-tools .choice-group {
     flex-wrap: wrap;

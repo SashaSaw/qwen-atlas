@@ -117,18 +117,33 @@
             <div id="viewport">
               <canvas
                 id="network"
-                aria-label="Interactive 3D diagram of Qwen4. Drag to orbit or pinch to zoom. Choose a labeled module to explore it."
+                tabindex="0"
+                aria-describedby="network-hint"
+                aria-label="Interactive 3D diagram of Qwen4. Drag to orbit, zoom on a layer to open it, or use the arrow keys to find a layer and Enter to expand it."
               ></canvas>
               <div class="labels"></div>
-              <div class="hover" hidden></div>
+              <div class="hover" id="network-hint" role="tooltip" hidden></div>
             </div>
             <div class="stage-foot">
+              <div class="layer-scope">
+                <button
+                  id="layer-alone"
+                  role="switch"
+                  aria-checked="false"
+                  title="Toggle the surrounding layers (O)"
+                  data-action="isolate"
+                  hidden
+                >
+                  <i aria-hidden="true"></i>Only this layer
+                </button>
+                <span>Scroll out to return to model</span>
+              </div>
               <div class="instructions">
                 <span><i data-icon="Orbit 15"></i>Drag to orbit</span>
-                <span><i data-icon="Mouse 15"></i>Scroll to zoom</span>
+                <span><i data-icon="Mouse 15"></i>Zoom on a layer to open it</span>
                 <span><i data-icon="MousePointer2 15"></i>Click to inspect</span>
               </div>
-              <div class="touch-hint"><i data-icon="Orbit 15"></i>Drag to orbit · Pinch to zoom</div>
+              <div class="touch-hint"><i data-icon="Orbit 15"></i>Hold for info · Pinch to open</div>
               <div class="camera">
                 <div class="button-pair">
                   <button class="square" data-action="minus" title="Zoom out (−)" aria-label="Zoom out">

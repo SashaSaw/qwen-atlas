@@ -6,16 +6,21 @@ export class CanvasRenderer {
   constructor(canvas) {
     this.ctx = canvas.getContext('2d', { alpha: false })
     this.canvas = canvas
+    this.resources = new Map()
   }
-  load(graph) {
-    this.graph = graph
-    this.plates = graph.plates.map(p => {
-      const texture = document.createElement('canvas')
-      texture.width = p.cols * 7
-      texture.height = p.rows * 7
-      return { p, texture }
+  load(model, detail) {
+    this.graphs = [model, detail].filter(Boolean)
+    this.plates = this.graphs.flatMap(graph => {
+      if (this.resources.has(graph)) return this.resources.get(graph)
+      const plates = graph.plates.map(p => {
+        const texture = document.createElement('canvas')
+        texture.width = p.cols * 7
+        texture.height = p.rows * 7
+        return { p, texture }
+      })
+      this.resources.set(graph, plates)
+      return plates
     })
-    this.wires = graph.cables.map(wire => ({ ...wire, color: wire.from }))
   }
   size(w, h, dpr) {
     this.w = w
@@ -24,8 +29,8 @@ export class CanvasRenderer {
     this.canvas.width = w * dpr
     this.canvas.height = h * dpr
   }
-  update(pass, layer, subset) {
-    for (const { p, texture } of this.plates) {
+  update(graph, pass, layer, subset) {
+    for (const { p, texture } of this.resources.get(graph)) {
       if (subset && !subset.includes(p.layer)) continue
       const data = new Uint8Array(p.rows * p.cols * 4)
       textureBytes(p, pass, layer, data)
@@ -47,7 +52,9 @@ export class CanvasRenderer {
   }
   select(x, y) {
     const point = [(x + 1) * this.w * 0.5, (1 - y) * this.h * 0.5]
-    const hit = this.plates.findLast(({ path }) => path && this.ctx.isPointInPath(path, ...point))
+    const hit = this.plates.findLast(
+      ({ path, p }) => p.pose.opacity > 0.15 && path && this.ctx.isPointInPath(path, ...point),
+    )
     return hit?.p
   }
   draw(camera, state) {
@@ -77,32 +84,37 @@ export class CanvasRenderer {
     }
     g.globalCompositeOperation = 'lighter'
     g.lineWidth = 0.78
-    for (const wire of this.wires) {
-      const [x, y] = point(wire.a),
-        [x2, y2] = point(wire.d)
-      const [x1c, y1c] = point(wire.b),
-        [x2c, y2c] = point(wire.c)
-      g.strokeStyle = wire.phase < 0.5 ? wire.from : wire.to
-      g.globalAlpha = Math.min(1, wire.alpha * 1.3)
-      g.beginPath()
-      g.moveTo(x, y)
-      g.bezierCurveTo(x1c, y1c, x2c, y2c, x2, y2)
-      g.stroke()
+    for (const graph of this.graphs) {
+      if (!graph.visible) continue
+      for (const wire of graph.cables) {
+        const { a, b, c, d, gain } = wire.pose
+        const [x, y] = point(a),
+          [x2, y2] = point(d)
+        const [x1c, y1c] = point(b),
+          [x2c, y2c] = point(c)
+        g.strokeStyle = wire.phase < 0.5 ? wire.from : wire.to
+        g.globalAlpha = Math.min(1, wire.alpha * gain * 1.3)
+        g.beginPath()
+        g.moveTo(x, y)
+        g.bezierCurveTo(x1c, y1c, x2c, y2c, x2, y2)
+        g.stroke()
+      }
     }
     g.globalCompositeOperation = 'source-over'
     for (const obj of this.plates) {
-      const { x, y, z, h, d } = obj.p
-      const scale = obj.p.layer === state.current ? 1.085 : 1
+      const { x, y, z, h, d } = obj.p.pose
       obj.corners = [
         [-1, 1],
         [1, 1],
         [1, -1],
         [-1, -1],
-      ].map(([a, b]) => point([x, y + (b * h * scale) / 2, z + (a * d * scale) / 2]))
+      ].map(([a, b]) => point([x, y + (b * h) / 2, z + (a * d) / 2]))
     }
-    this.plates.sort((a, b) => b.corners[0][2] - a.corners[0][2])
+    const order = p => (p.id === state.hover ? 2 : p.layer === state.current ? 1 : 0)
+    this.plates.sort((a, b) => order(a.p) - order(b.p) || b.corners[0][2] - a.corners[0][2])
     for (const obj of this.plates) {
       const { p, corners, texture } = obj
+      if (p.pose.opacity < 0.002) continue
       const path = (obj.path = new Path2D())
       for (const [x, y] of corners) path.lineTo(x, y)
       path.closePath()
@@ -112,7 +124,7 @@ export class CanvasRenderer {
         (!p.layer && state.current && Math.abs(p.t - state.phase) < 0.1)
       const [[a, b], [c, d], , [e, f]] = corners
       g.save()
-      g.globalAlpha = lit ? 1 : p.opacity * 0.9
+      g.globalAlpha = (lit ? 1 : p.opacity * 0.9) * p.pose.opacity
       g.transform(
         (c - a) / texture.width,
         (d - b) / texture.width,
@@ -123,7 +135,7 @@ export class CanvasRenderer {
       )
       g.drawImage(texture, 0, 0)
       g.restore()
-      g.globalAlpha = lit ? 1 : p.opacity
+      g.globalAlpha = (lit ? 1 : p.opacity) * p.pose.opacity
       g.lineWidth = lit ? 2 : 1.1
       g.shadowColor = g.strokeStyle = p.color
       g.shadowBlur = lit ? 18 : 7
@@ -131,11 +143,14 @@ export class CanvasRenderer {
     }
     g.shadowBlur = 0
     g.globalCompositeOperation = 'lighter'
-    for (const d of this.graph.dots) dot(d.p, d.color, d.radius / 2, d.intensity * 0.7)
-    for (const wire of this.wires) {
-      if (!wire.spark) continue
-      const t = (wire.phase + state.time * wire.speed) % 1
-      dot(curve(wire, t), t < 0.5 ? wire.from : wire.to, 1.25, 0.82)
+    for (const graph of this.graphs) {
+      if (!graph.visible) continue
+      for (const d of graph.dots) dot(d.pose.p, d.color, d.radius / 2, d.intensity * 0.7 * d.pose.gain)
+      for (const wire of graph.cables) {
+        if (!wire.spark) continue
+        const t = (wire.phase + state.time * wire.speed) % 1
+        dot(curve(wire.pose, t), t < 0.5 ? wire.from : wire.to, 1.25, 0.82 * Math.min(1, wire.pose.gain))
+      }
     }
     g.setTransform(1, 0, 0, 1, 0, 0)
   }

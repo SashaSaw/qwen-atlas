@@ -24,6 +24,8 @@ try {
     if (['retina', 'webkit', 'fallback', 'full'].includes(command)) continue
     if (/^\d+$/.test(command)) await page.waitForTimeout(+command)
     else if (command.startsWith('key:')) await page.keyboard.press(command.slice(4))
+    else if (command.startsWith('hover:')) await page.mouse.move(...command.slice(6).split(',').map(Number))
+    else if (command.startsWith('wheel:')) await page.mouse.wheel(0, +command.slice(6))
     else if (command.startsWith('mouse:')) await page.mouse.click(...command.slice(6).split(',').map(Number))
     else await page.locator(command).first().click({ timeout: 3000 })
   }
@@ -44,6 +46,8 @@ try {
           node.dataset.backend ?? '',
         ]
       }
+      out.scene = { ...document.querySelector('#viewport').dataset }
+      out.hover = document.querySelector('#network-hint').dataset.part
       return out
     }),
   )

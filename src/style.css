@@ -1,3 +1,4 @@
+@import './spatial.css';
 @import './panels.css';
 @import './scale.css';
 @font-face {
@@ -488,20 +489,6 @@ h1 {
   max-width: 142px;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.hover {
-  position: absolute;
-  transform: translate(-50%, -115%);
-  padding: 6px 10px;
-  border: 1px solid #394454;
-  background: #0b101aec;
-  color: white;
-  font-size: 12px;
-  border-radius: 7px;
-  pointer-events: none;
-  box-shadow: 0 5px 18px #0006;
-  white-space: nowrap;
-  z-index: 10;
 }
 .stage-foot {
   padding-bottom: 3px;

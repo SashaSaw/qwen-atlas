@@ -43,23 +43,25 @@ export function makeNetwork(mode, layer = 1) {
   const plates = [],
     cables = [],
     labels = [],
-    dots = []
+    dots = [],
+    nodes = []
   function plate(id, x, y, z, h, d, color, opts = {}) {
     const p = { id, x, y, z, h, d, color, w: 0.07, cols: 20, rows: 36, opacity: 1, ...opts }
     plates.push(p)
+    nodes.push(p)
     return p
   }
   function label(target, title, subtitle, side, opts = {}) {
     labels.push({ target, title, subtitle, side, color: target.color, ...opts })
   }
-  function bead(p, color, radius, intensity = 1, id = null) {
-    dots.push({ p, color, radius, intensity, id })
+  function bead(owner, p, color, radius, intensity = 1, id = null, side = 0) {
+    dots.push({ owner, p, color, radius, intensity, id, side })
   }
   function endPoint(sheet, sign, fy, fz) {
     return [sheet.x + sign * sheet.w * 0.45, sheet.y + fy * sheet.h, sheet.z + fz * sheet.d]
   }
-  function wire(a, b, c, d, from, to, alpha, speed, t0, t1, spark = true) {
-    cables.push({ a, b, c, d, from, to, alpha, speed, phase: rand(), t0, t1, spark })
+  function wire(source, target, a, b, c, d, from, to, alpha, speed, t0, t1, spark = true) {
+    cables.push({ source, target, a, b, c, d, from, to, alpha, speed, phase: rand(), t0, t1, spark })
   }
   // Lines are representative channels. Both endpoints are sampled on their
   // own matrix face. A few strands follow the same row for a sense of depth.
@@ -91,10 +93,10 @@ export function makeNetwork(mode, layer = 1) {
       const q = [v[0] - dist * dx, v[1] + sway, v[2] + roll]
       const flares = rand() < hot
       const power = alpha * (flares ? between(1.3, 2.6) : between(0.18, 0.88))
-      wire(u, p, q, v, from, to, power, between(0.16, 0.38), t0, t1, rand() < spark)
+      wire(a, b, u, p, q, v, from, to, power, between(0.16, 0.38), t0, t1, rand() < spark)
       if (flares) {
-        bead(u, from, between(1.0, 2.55), 0.9)
-        bead(v, to, between(1.0, 2.55), 0.9)
+        bead(a, u, from, between(1.0, 2.55), 0.9, null, 1)
+        bead(b, v, to, between(1.0, 2.55), 0.9, null, -1)
       }
     }
   }
@@ -107,19 +109,34 @@ export function makeNetwork(mode, layer = 1) {
       start[2] += z
       end[2] += z
       const dx = (b.x - a.x) * 0.21
-      wire(start, [a.x + dx, y, z], [b.x - dx, y, z], end, color, b.color, 0.34, 0.11 + i * 0.03, a.t, b.t)
+      wire(
+        a,
+        b,
+        start,
+        [a.x + dx, y, z],
+        [b.x - dx, y, z],
+        end,
+        color,
+        b.color,
+        0.34,
+        0.11 + i * 0.03,
+        a.t,
+        b.t,
+      )
     }
   }
   function token(id, x, color, t) {
     const node = { id, x, y: 0, z: 0, d: 0.22, h: 0.25, w: 0.03, color, t }
-    bead([x, 0, 0], color, 44, 0.36)
-    bead([x, 0, 0], color, 18, 0.55)
-    bead([x, 0, 0], color, 9.2, 1.7, id)
-    bead([x, 0, 0], '#ffffff', 5.2, 1.5)
+    nodes.push(node)
+    bead(node, [x, 0, 0], color, 44, 0.36)
+    bead(node, [x, 0, 0], color, 18, 0.55)
+    bead(node, [x, 0, 0], color, 9.2, 1.7, id)
+    bead(node, [x, 0, 0], '#ffffff', 5.2, 1.5)
     for (let i = 0; i < 52; i++) {
       const r = between(0.1, 0.55),
         a = rand() * Math.PI * 2
       bead(
+        node,
         [x + between(-0.16, 0.16), r * Math.cos(a), r * Math.sin(a)],
         color,
         between(0.6, 1.9),
@@ -274,7 +291,7 @@ export function makeNetwork(mode, layer = 1) {
     label(experts[8], 'Shared', '+ 1', -1)
     label(collect, 'Merge', '', -1)
   }
-  return { plates, cables, labels, dots, mode, layer }
+  return { nodes, plates, cables, labels, dots, mode, layer }
 }
 
 export function titleFor(id, pass, layer) {

@@ -123,7 +123,8 @@ export function guidePanel({ pass, frame, ex }, opt) {
   const cards = [
     `<p>Press <b>Play</b> to continue the prompt. Each pass updates the current vector, scores the next token and feeds it back into the network. Use <b>Step by</b> to move with the arrows by token, word, layer or operation. Try <b>Split word</b> under Example. The model writes “Rayleigh” in two tokens. Switch between pieces and joined text with the T button.</p>
       <div class="tour">${tour.map(([heading, body, key, link], i) => `<section><b>${i + 1}</b><div><h3>${heading}</h3><p>${body}</p>${go(key, link, 'ArrowUpRight')}</div></section>`).join('')}</div>`,
-    `<p>Drag the network to rotate it. Pinch or use the mouse wheel to zoom. Shift-drag to pan. Choose a matrix, a label or a layer number for details.</p>
+    `<p><b>Hover over a sheet</b> or hold a finger on it for a short explanation and measurements from the current token. <b>Zoom in</b> with the wheel or pinch outward over that sheet to unfold it. You can also click or tap.</p>
+      <p>Earlier layers stay to the left and later ones to the right in the starting view. Pick one of them to follow it. Turn on <b>Only this layer</b> for more room. Zoom out past the starting scale or press <b>Esc</b> to fold the layer back. Drag to orbit and Shift-drag to pan.</p>
       <div class="reading-list">
         ${[
           [
@@ -180,22 +181,25 @@ export function settingsPanel({ scene }) {
     ['Move one layer', 'Shift + ← →'],
     ['Replay from first prompt token', 'Home'],
     ['Zoom in or out', '+ −'],
+    ['Explore layers after tabbing to the canvas', '← →'],
+    ['Open the highlighted layer', 'Enter'],
+    ['Show only this layer or restore neighbors', 'O'],
     ['Reset camera', 'R'],
     ['Hide or show the inspector', 'I'],
     ['Toggle labels', 'L'],
     ['Full screen', 'F'],
     ['Field guide', '?'],
-    ['Close a panel or menu', 'Esc'],
+    ['Close details or fold the layer back', 'Esc'],
   ]
   return {
     title: 'Display & shortcuts',
     kicker: 'Neural Atlas',
     body: `<div class="switches">
       <button role="switch" data-toggle="labels" aria-checked="${scene.showLabels}"><span>3D labels<small>Show names and callouts</small></span><i></i></button>
-      <button role="switch" data-toggle="reduce" aria-checked="${scene.reduce}"><span>Reduce motion<small>Freeze ambient flow and camera easing</small></span><i></i></button>
+      <button role="switch" data-toggle="reduce" aria-checked="${scene.reduce}"><span>Reduce motion<small>Freeze ambient flow and skip view animations</small></span><i></i></button>
       </div>
       <section class="sub-section"><h3>Keyboard shortcuts</h3><div class="shortcuts">${keys.map(([feature, key]) => `<div><span>${feature}</span><kbd>${key}</kbd></div>`).join('')}</div></section>
-      <p class="fine">Drag to rotate. Shift-drag or right-drag to pan. Pinch or scroll to zoom. ${scene.lowPower ? 'The browser is using the Canvas fallback because WebGL2 is unavailable.' : 'The 3D view uses Three.js and WebGL2.'}</p>
+      <p class="fine">Hover or touch and hold for a quick explanation. Pinch or scroll on a sheet to open it. Drag to rotate. Shift-drag or right-drag to pan. ${scene.lowPower ? 'The browser is using the Canvas fallback because WebGL2 is unavailable.' : 'The 3D view uses Three.js and WebGL2.'}</p>
       ${go('about', 'About this recording')}`,
   }
 }

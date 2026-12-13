@@ -37,6 +37,16 @@ function randomSeed(seed) {
   }
 }
 
+// The hue of a decoder sheet shows its type. The shade shows its depth.
+export const kinds = {
+  delta: { name: 'Gated DeltaNet', from: cyan, to: '#5b82ff' },
+  sparse: { name: 'Sparse attention', from: '#c984ff', to: '#ff86cf' },
+}
+export function layerTint(n) {
+  const { from, to } = kinds[sparse(n) ? 'sparse' : 'delta']
+  return blend(from, to, Math.floor((n - 1) / 4) / 9)
+}
+
 export function makeNetwork(mode, layer = 1) {
   const rand = randomSeed(3495)
   const between = (a, b) => a + (b - a) * rand()
@@ -171,7 +181,7 @@ export function makeNetwork(mode, layer = 1) {
         sub = i % 4
       const x = (group - 4.5) * 1.035 + (sub - 1.5) * 0.142
       const dense = sparse(i + 1)
-      const color = group < 5 ? blend(cyan, indigo, group / 5) : blend(indigo, '#ce7dff', (group - 5) / 4)
+      const color = layerTint(i + 1)
       const face = plate('layer-' + (i + 1), x, 0, 0, dense ? 5.92 : 5.76, dense ? 2.54 : 2.39, color, {
         cols: 32,
         rows: 64,
@@ -203,6 +213,9 @@ export function makeNetwork(mode, layer = 1) {
     label(embed, 'Embedding', '', 1, { length: 40 })
     label(layers[17], 'Decoder', '× 40', 1, { length: 43, color: '#a999ff', id: 'stack', x: 0 })
     label(output, 'LM head', '', 1, { length: 42 })
+    const linear = layers.filter(l => !l.dense).length
+    label(layers[9], kinds.delta.name, '× ' + linear, -1, { length: 34 })
+    label(layers[31], kinds.sparse.name, '× ' + (N - linear), -1, { length: 34 })
     label(end, 'Next token', '', -1, { token: 'output', length: 40 })
   } else {
     const qsa = sparse(layer)

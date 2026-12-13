@@ -1,5 +1,5 @@
 import { icon } from './icons.js'
-import { stats as s, num, short, esc, clean, E, A, STAGES, two } from './model.js'
+import { stats as s, num, short, esc, clean, E, A, STAGES, two, sparse } from './model.js'
 
 const specs = {
   routed: [
@@ -115,6 +115,8 @@ export function scaleView(root, { read, seek, navigate, open }) {
           </div>
           <div class="map-caption">
             <span><i></i>1 tile = 1 expert <b>·</b> ${num(s.expert)} weights</span>
+            <span class="kind-key"><i style="background:hsl(212 64% 55%)"></i>Gated DeltaNet layer</span>
+            <span class="kind-key"><i style="background:hsl(292 64% 55%)"></i>Sparse attention layer</span>
             <span>${icon('MousePointer2', 14)}Select a layer for 3D</span>
           </div>
           <div class="token-compare">
@@ -163,7 +165,8 @@ export function scaleView(root, { read, seek, navigate, open }) {
         const active = group.ids.includes(j)
         const lightness = 45 + ((i * 67 + j * 13) % 21)
         const strength = highlight ? 0.58 : 1
-        g.fillStyle = active && highlight ? '#56f8df' : `hsl(${245 + i * 0.56} 64% ${strength * lightness}%)`
+        g.fillStyle =
+          active && highlight ? '#56f8df' : `hsl(${sparse(i + 1) ? 292 : 212} 64% ${strength * lightness}%)`
         g.fillRect((j % 16) * 6, Math.floor(j / 16) * 6, 5, 5)
       }
     })

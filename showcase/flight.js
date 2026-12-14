@@ -1,3 +1,4 @@
+import { TeamPaths } from './team-paths.js'
 import { OrthographicCamera, Vector3 } from 'three'
 import { Renderer } from '../src/gl.js'
 import { CanvasRenderer } from '../src/canvas.js'
@@ -23,6 +24,7 @@ const short = text => clean(text).slice(0, 18)
 export class Flight {
   constructor(onLayer) {
     this.onLayer = onLayer
+    this.paths = new TeamPaths(root, $('flightLabels'))
     const context = canvas.getContext('webgl2', { alpha: false, antialias: false })
     this.renderer = context ? new Renderer(canvas, context) : new CanvasRenderer(canvas)
     this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
@@ -68,10 +70,15 @@ export class Flight {
     this.play(false)
     this.dirty = true
   }
-  set(pass) {
+  set(pass, lanes) {
+    const sameBatch =
+      this.lanes?.length === lanes.length && lanes.every((a, i) => a.frame === this.lanes[i].frame)
+    if (!sameBatch) this.dirty = true
+    this.lanes = lanes
+    this.multi = lanes.length > 1
     if (pass !== this.pass) {
       this.pass = pass
-      this.seek(0)
+      if (!this.multi || !sameBatch) this.seek(0)
       this.dirty = true
     }
   }
@@ -131,12 +138,30 @@ export class Flight {
       this.graphs = graphs
     }
     for (const g of this.graphs) {
-      if (g.frame === this.pass) continue
+      if (g.frame === this.pass && g.multi === this.multi) continue
+      g.multi = this.multi
+      for (const p of g.plates) if (p.expert != null) p.pose.opacity = this.multi ? 0 : 1
+      for (const w of g.cables) w.pose.gain = 1
+      for (const dot of g.dots) dot.pose.gain = this.multi ? 0 : 1
       bindRoutes(g, this.pass)
+      if (this.multi)
+        for (const w of g.cables)
+          w.pose.gain = w.lookup || w.target.expert != null || w.source.expert != null ? 0 : 0.34
       r.update(g, this.pass, clamp(g.index, 1, N))
       g.frame = this.pass
     }
     r.draw(c, { phase: t, time: t * 2.5, scale, current: layer, open: 1, playing: true, tracing: true })
+    this.paths.draw(
+      this.lanes,
+      w,
+      h,
+      t,
+      (x, y, z) => {
+        const p = v.set(x, y, z).project(c)
+        return { x: ((1 + p.x) * w) / 2, y: ((1 - p.y) * h) / 2 }
+      },
+      this.graphs,
+    )
     this.annotate(t, layer)
   }
   label(text, x, y, z, color, hot = false) {
@@ -163,10 +188,15 @@ export class Flight {
     for (const g of this.graphs) {
       const i = g.index
       if (!i) {
+        if (this.multi) {
+          this.label('Embedding', location(0.5), 3.1, 0, '#65ffed')
+          continue
+        }
         this.label(short(pass.text) + ' · #' + pass.id, location(0), -0.9, 0, '#65ffed', t < 0.5)
         this.label('Embedding · row ' + pass.id, location(0.5), 3.1, 0, '#65ffed', t >= 0.5 && t < 1)
       } else if (i > N) {
         this.label('LM head', location(N + 1.5), 3.2, 0, '#ffd184')
+        if (this.multi) continue
         this.label(
           pass.choices[0][0] < 0 ? 'Prompt' : short(pass.choices[0][1]),
           location(end),
@@ -183,6 +213,7 @@ export class Flight {
         this.label('Router', x + 2.75, 3.05, 0, '#ccb0ff')
         this.label('Merge', x + 10.3, -3, 0, '#ffce82')
         if (i === 2) this.label('N-grams', x - 12.13, 3.65, 0, '#85ffcd')
+        if (this.multi) continue
         const info = pass.layers[i - 1]
         for (const p of g.plates) {
           if (p.expert == null || !p.src.endsWith('up_proj')) continue
@@ -195,7 +226,9 @@ export class Flight {
     for (let i = this.used; i < this.labels.length; i++) this.labels[i].hidden = true
     const title = (t >= 1 && t < N + 1 ? 'Layer ' + two(l) + ' / 40 · ' : '') + operation(t)
     $('operation').textContent = title
-    $('flightToken').textContent = short(pass.text) + ' · #' + pass.id
+    const focus = this.lanes.find(a => a.frame === pass.frame)
+    $('flightToken').style.color = focus?.color ?? ''
+    $('flightToken').textContent = (focus ? focus.name + ' · ' : '') + short(pass.text) + ' · #' + pass.id
     $('progress').value = t
     $('progress').style.setProperty('--at', (100 * t) / end + '%')
     const handoff = t >= 1 && t < N + 1 && t - l >= 0.84
@@ -203,7 +236,7 @@ export class Flight {
     // A 32 × 64 travelling sheet carries the measured vector at each boundary.
     // Travel moves its coordinates only. Its values never interpolate.
     const packet = $('packet')
-    packet.hidden = !(stage === 0 || handoff || (t >= N + 1 && t < N + 1.5))
+    packet.hidden = this.multi || !(stage === 0 || handoff || (t >= N + 1 && t < N + 1.5))
     if (!packet.hidden) {
       const u = handoff ? (t - l - 0.84) / 0.16 : stage === 0 ? (t - 0.5) * 2 : (t - N - 1) * 2
       const spread = stage === 0 ? u * u * (3 - 2 * u) : 1

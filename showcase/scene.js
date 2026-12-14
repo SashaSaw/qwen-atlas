@@ -1,3 +1,4 @@
+import { TeamPaths } from './team-paths.js'
 import { Flight } from './flight.js'
 import { SceneView } from '../src/scene.js'
 import { fillIcons } from '../src/icons.js'
@@ -13,6 +14,7 @@ function passFor(frame) {
   const values = new Float32Array(bits.buffer)
   const vector = stage => values.subarray(2048 * stage, 2048 * (stage + 1))
   return {
+    frame,
     vector,
     index: frame.pos,
     text: frame.text,
@@ -48,7 +50,13 @@ function passFor(frame) {
 }
 
 export function mountScene(onView, onLayer) {
-  let flight
+  let flight,
+    lanes = []
+  const paths = new TeamPaths($('viewport'), $('viewport').querySelector('.labels'))
+  const project = (id, y) => {
+    const p = scene.model.byId.get(id).pose
+    return scene.screen(p.x, p.y + y, p.z)
+  }
   fillIcons()
   let mode = 'model',
     last,
@@ -105,17 +113,19 @@ export function mountScene(onView, onLayer) {
       // The pulse is a visual clock. Each frame already contains all layers.
       if (playing && !scene.reduce) scene.phase = (scene.phase + dt * 0.42) % 1
       scene.tick(dt, now, playing, 1)
+      paths.draw(mode === 'model' && scene.open < 0.05 ? lanes : [], scene.w, scene.h, scene.phase, project)
     }
     requestAnimationFrame(animate)
   }
   requestAnimationFrame(animate)
   select('model')
-  const draw = (frame, l, moving) => {
+  const draw = (frame, l, moving, team) => {
+    lanes = team
     if (frame !== last) {
       last = frame
       scene.input = passFor(frame)
     }
-    if (mode === 'flight') return flight.set(scene.input)
+    if (mode === 'flight') return flight.set(scene.input, lanes)
     playing = moving
     scene.current = l + 1
     scene.set(mode, scene.input, l + 1, false, playing)

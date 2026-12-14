@@ -800,3 +800,27 @@ select:hover {
     gap: 3px 10px;
   }
 }
+#camera #teamPaths {
+  width: auto;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+#camera #teamPaths[aria-pressed='true'] {
+  color: #54e4cf;
+  border-color: #54e4cf66;
+  background: #102728;
+}
+.team-paths {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#viewport.multi .annotation.word {
+  display: none;
+}
+#viewport.multi #network,
+#flight.multi #flightScene {
+  opacity: 0.62;
+}

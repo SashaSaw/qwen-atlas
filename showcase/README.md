@@ -17,13 +17,15 @@ From the Atlas root, run `npm run showcase`. Open [the dashboard](http://127.0.0
 4. **Pause** freezes the inspector and agent cards while inference continues. **Replay** advances all team cards together by inference step, then plays the Lead. Each card highlights the newest text and shows the recorded speed and routes at that step. Drag the timeline, step, replay, or select **Latest**. Input IDs appear before the arrow. A prediction appears after the arrow when sampling begins. The last prediction has no new routes until fed back into the model.
 5. **Save trace** downloads the session as NDJSON including prompts and model text. Save before starting another team or refreshing. The dashboard replays in memory only. The manifest is available under the parameter count.
 
-## Follow one token in slow motion
+## Follow simultaneous tokens in slow motion
 
 Open [Token flight](http://127.0.0.1:4174/#flight) and press **Play** to try the warm-up token. For a team run, choose an agent, use the bottom timeline to select an input, then choose **Token flight**. The selected input stays fixed while the team continues. Changing the input rewinds its flight. Return to Model view and press **Latest** to follow live generation.
 
+- **All paths** shows one colour per active specialist at the same inference step. A path ends when that agent stops. The Lead runs separately. Opening Token flight from live Lead synthesis defaults to the last shared team step. Select the Lead card to inspect its own flight.
+- Each colour follows its own embedding row and eight routed experts per layer. The selected card controls the underlying sheets, vector plot and inspector. Click **All paths** to switch to **Solo** for the selected token's expanded expert sheets and travelling vector.
 - The camera follows one continuous path through all 40 expanded blocks. Only nearby geometry is kept on the GPU. Drag the scene or use the upper scrubber to travel. Zoom with the wheel or the camera buttons.
 - Set 0.1× to 8× speed. At 1× the display budgets 2.5 seconds per block and 105 seconds per input. Pause and use the step buttons to inspect individual operations. Select a layer number to jump directly to its experts.
-- One path goes to the input token's embedding row. The travelling grid shows all 2,048 measured values at the embedding and layer boundaries. Cyan and violet distinguish positive and negative values. The label above the plot identifies the captured vector. Intermediate motion illustrates the data flow between snapshots.
+- In Solo, one path goes to the input token's embedding row. The travelling grid shows all 2,048 measured values at the embedding and layer boundaries. Cyan and violet distinguish positive and negative values. The label above the plot identifies the captured vector. Intermediate motion illustrates the data flow between snapshots.
 - The router shows the actual eight selected expert cells, their IDs and a separate shared branch. The percentages below the model use the selected input. Agent cards show the token text and expert routes from the selected step. The final outgoing pulse identifies the greedy prediction, available from the last prompt input onward.
 - Expand **Inspect tensors** and choose an expert and zero-based input, hidden and output indices. The resulting gate, up and down indices identify one path in the unpacked checkpoint. Each hidden unit combines all inputs and each output combines all hidden units. The wires in the scene group these connections. They do not measure individual weight influence.
 

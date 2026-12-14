@@ -26,7 +26,9 @@ let agents,
   lookups,
   pending = false,
   gridRowHeight = 0
-let layer = 19,
+let teamPaths = true,
+  view,
+  layer = 19,
   replayTimer
 for (let i = 1; i <= 40; i++) $('layer').add(new Option(i, i - 1))
 $('layer').value = layer
@@ -151,19 +153,56 @@ function schedule() {
     requestAnimationFrame(render)
   }
 }
+function focusTeam() {
+  const common = Math.min(...agents.slice(0, 4).map(a => a.frames.length)) - 1
+  if (common < 0 || agents.length < 2) return
+  if (selected === 4 || Number($('cursor').value) > common) {
+    selected = 0
+    $('cursor').max = agents[0].frames.length - 1
+    $('cursor').value = common
+  }
+}
+$('teamPaths').onclick = () => {
+  teamPaths = !teamPaths
+  $('teamPaths').setAttribute('aria-pressed', teamPaths)
+  $('teamPaths').textContent = teamPaths ? 'All paths' : 'Solo'
+  if (teamPaths && !following) focusTeam()
+  schedule()
+}
 function render() {
   pending = false
+  const team = agents.slice(0, 4)
+  const together = teamPaths && selected !== 4 && team.length > 1 && ['model', 'flight'].includes(view)
+  // Wait for the last active slot of a streamed batch before advancing.
+  const active = team.filter(a => !a.frames.at(-1)?.done)
+  if (together && following && active.length && agents[selected].frames.at(-1)?.done)
+    selected = team.indexOf(active[0])
   const agent = agents[selected],
     frames = agent.frames,
     n = frames.length
   $('cursor').max = Math.max(n - 1, 0)
-  if (following) $('cursor').value = n - 1
+  const ready = together && following && active.length ? Math.min(...active.map(a => a.frames.length)) : n
+  if (following) $('cursor').value = ready - 1
   const j = Number($('cursor').value),
-    f = frames[j]
+    f = ready ? frames[j] : null
+  const lanes =
+    together && f
+      ? team
+          .map((a, i) => ({ frame: a.frames[j], color: colors[i], name: names[i], slot: i }))
+          .filter(a => a.frame?.pos === f.pos)
+      : []
+  $('teamPaths').hidden = !f || team.length < 2 || !['model', 'flight'].includes(view)
+  if (selected === 4) $('teamPaths').hidden = true
   agents.forEach((a, i) => {
     a.card.classList.toggle('active', selected === i)
     const strip = a.card.lastElementChild
-    const recent = frameAt(a.frames, i, selected, j, following)
+    const recent = frameAt(
+      a.frames,
+      i,
+      selected,
+      ready ? j : -1,
+      following && (!together || !active.length || i === 4),
+    )
     paintActivity(a, recent, !following)
     strip.hidden = !recent
     if (!recent) return
@@ -186,7 +225,9 @@ function render() {
   $('subject').textContent = f ? names[selected] : 'Preview'
   $('subject').style.color = colors[selected]
   $('stage').textContent = f
-    ? (j < agent.length ? 'Prompt' : 'Decode') + ' · 320 selections'
+    ? lanes.length > 1
+      ? lanes.length + ' tokens · Step ' + (j + 1)
+      : (j < agent.length ? 'Prompt' : 'Decode') + ' · 320 selections'
     : 'The quick brown fox · warm-up'
   const inspected = f || (flying ? preview : null)
   $('token').textContent = inspected
@@ -226,7 +267,13 @@ function render() {
       $('routes').append(el)
     }
   if (grid) drawGrid(f || preview)
-  else drawScene(f || preview, layer, !!replayTimer || (running && following && !!f && !f.done))
+  else
+    drawScene(
+      f || preview,
+      layer,
+      !!replayTimer || (running && following && !!f && !f.done),
+      lanes.length > 1 ? lanes : [],
+    )
 }
 
 function updateIndices(frame) {
@@ -287,6 +334,8 @@ preview.vectors = decodeVectors(preview.vectors)
 const drawScene = mountScene(
   (mode, l) => {
     if (flying && mode !== 'flight' && !agents?.[selected]?.frames.length) following = true
+    view = mode
+    if (mode === 'flight' && following && teamPaths) focusTeam()
     flying = mode === 'flight'
     if (flying) {
       stopReplay()

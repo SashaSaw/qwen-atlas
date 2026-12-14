@@ -79,6 +79,13 @@ try {
   await paths.waitFor({ state: 'hidden' })
   await p.click('#teamPaths')
   await paths.waitFor()
+  await p.locator('#flightScene').hover()
+  await p.mouse.wheel(0, 950)
+  await p.waitForFunction(() => {
+    const [first, last] = document.querySelector('#flightScene').dataset.range.split('-').map(Number)
+    return last - first >= 6 && last - first < 40
+  })
+  await p.screenshot({ path: 'artifacts/showcase-flight-mid.png' })
   await p.click('#fitFlight')
   await p.waitForSelector('#flightScene[data-range="0-41"]')
   await p.screenshot({ path: 'artifacts/showcase-flight-wide.png' })

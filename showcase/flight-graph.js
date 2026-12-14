@@ -1,5 +1,5 @@
 import { colourBundles, splitExperts } from './team-paths.js'
-import { makeNetwork, palette, layerTint } from '../src/network.js'
+import { makeNetwork, palette } from '../src/network.js'
 import { N, VOCAB, clamp, sparse } from '../src/model.js'
 import { prepare } from '../src/unfold.js'
 
@@ -82,7 +82,7 @@ function connect(graph, source, target, count, lookup = false) {
 
 // All forty blocks are fully unfolded in the same world. Only the blocks
 // intersecting the camera need geometry and textures on the GPU.
-export function makeBlock(i, lanes = [], overview = false) {
+export function makeBlock(i, lanes = []) {
   let graph
   if (i === 0 || i === N + 1) {
     const input = i === 0,
@@ -104,20 +104,6 @@ export function makeBlock(i, lanes = [], overview = false) {
       connect(graph, sheet('final', lastX, i, palette.gold), table, 160)
       connect(graph, table, token, 96, true)
     }
-  } else if (overview) {
-    // Below operation-label scale, group each block into its input, router
-    // and merge so the full trace stays interactive on integrated GPUs.
-    const input = sheet('mix', location(i), i, layerTint(i))
-    const router = { ...sheet('router', center(i) + 2.75, i + stages[5], palette.violet), rows: 16, cols: 16 }
-    const merge = sheet('outputMix', center(i) + 10.3, i + stages[8], palette.gold)
-    router.opacity = 0.55
-    merge.opacity = 0.55
-    const plates = [input, router, merge]
-    graph = { mode: 'flight', plates, nodes: plates, cables: [], dots: [] }
-    connect(graph, input, router, 32)
-    connect(graph, router, merge, 32)
-    connect(graph, merge, sheet('mix', location(i + 1), i + 1, layerTint(i)), 24)
-    for (const w of graph.cables) w.alpha = 0.56
   } else {
     graph = makeNetwork('layer', i)
     const shift = center(i)
@@ -147,15 +133,16 @@ export function makeBlock(i, lanes = [], overview = false) {
   }
   if (lanes.length) {
     colourBundles(graph, lanes)
-    if (!overview && i > 0 && i <= N) splitExperts(graph, lanes, center(i))
+    if (i > 0 && i <= N) splitExperts(graph, lanes, center(i))
   }
   graph.visible = true
   graph.index = i
   return prepare(graph)
 }
 
-export function bindRoutes(graph, pass, team = []) {
+export function bindRoutes(graph, pass, team = [], gain = 1) {
   for (const w of graph.cables) {
+    w.pose.gain = gain
     const agent = team[w.slot] ?? pass
     if (w.lookup) {
       const input = graph.index === 0
@@ -171,7 +158,7 @@ export function bindRoutes(graph, pass, team = []) {
       // The router texture is 16 by 16, ordered from the bottom left.
       w.pose.a[1] = w.pose.b[1] = w.source.h * ((Math.floor(id / 16) + 0.5) / 16 - 0.5)
       w.pose.a[2] = w.pose.b[2] = w.source.d * (0.5 - ((id % 16) + 0.5) / 16)
-      w.pose.gain = 0.65 + info.scores[w.target.expert] * 3
+      w.pose.gain = gain * (0.65 + info.scores[w.target.expert] * 3)
     }
     if (w.lookup) w.pose.a[2] = w.pose.b[2] = w.pose.c[2] = w.pose.d[2] = 0
     if (w.source.id === 'embed') {
@@ -188,6 +175,7 @@ export function bindRoutes(graph, pass, team = []) {
   }
   for (const dot of graph.dots) {
     dot.pose.p = endpoints.get(dot.p) ?? dot.p
+    dot.pose.gain = gain * gain
     if (dot.slot != null && graph.index === N + 1) dot.pose.gain = team[dot.slot].choices[0][0] < 0 ? 0 : 1
   }
   graph.revision++

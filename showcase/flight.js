@@ -1,3 +1,4 @@
+import { frameFlight } from './flight-camera.js'
 import { discard, laneY } from './team-paths.js'
 import { OrthographicCamera, Vector3 } from 'three'
 import { Renderer } from '../src/gl.js'
@@ -35,7 +36,6 @@ export class Flight {
     this.blocks = new Map()
     this.phase = 0
     this.zoom = 1
-    this.yaw = 0.49
     this.labels = []
     this.packets = [$('packet')]
     while (this.packets.length < 4) {
@@ -67,9 +67,9 @@ export class Flight {
         location(end),
       )
       this.panY = clamp(
-        this.drag.pan + (e.clientY - this.drag.y) / this.vertical,
-        (-this.h * 0.4) / this.vertical,
-        (this.h * 0.4) / this.vertical,
+        this.drag.pan + (e.clientY - this.drag.y) / this.scale,
+        (-this.h * 0.4) / this.scale,
+        (this.h * 0.4) / this.scale,
       )
       this.dirty = true
     }
@@ -171,37 +171,9 @@ export class Flight {
       this.h = h
       r.size(w, h, Math.min(devicePixelRatio, 1.75))
     }
-    const base = Math.min(w / 22, (h - 60) / 11)
-    const cos = Math.cos(this.yaw)
-    const span = location(end) - location(0)
-    this.minimum = (w * 0.91) / (span * cos * base)
-    const scale = (this.scale = base * Math.max(this.minimum, this.zoom))
-    this.horizontal = scale * cos
-    const half = w / (2 * this.horizontal)
-    // Compress the long axis at distance to keep the sheets readable.
-    const vertical = (this.vertical = Math.max(scale, Math.min(20, base)))
-    const pad = Math.min(span / 2, Math.max(6, half * 0.92))
-    const focus = (this.focus = this.panX ?? clamp(location(t), location(0) + pad, location(end) - pad))
-    const overview = scale < 9
-    if (this.overview !== overview) {
-      this.overview = overview
-      this.clearBlocks()
-    }
-    // Keep enough of the sheet faces in view to see their glow at a distance.
-    const depth = Math.max(scale * Math.sin(this.yaw), Math.min(2.3, this.horizontal * 2.2))
-    const yaw = Math.atan2(depth, this.horizontal)
-    c.left = -w / Math.hypot(this.horizontal, depth) / 2
-    c.right = -c.left
-    c.top = this.panY + h / vertical / 2
-    c.bottom = this.panY - h / vertical / 2
-    c.position.set(
-      focus + 1000 * Math.sin(yaw),
-      (((125 * scale) / vertical) * Math.sin(this.yaw)) / Math.sin(yaw),
-      1000 * Math.cos(yaw),
-    )
-    c.lookAt(focus, 0, 0)
-    c.updateProjectionMatrix()
-    c.updateMatrixWorld()
+    const frame = frameFlight(c, w, h, location(t), this.zoom, this.panX, this.panY)
+    Object.assign(this, frame)
+    const { focus, half, scale } = frame
     const first = clamp(Math.ceil((focus - half - 17) / pitch) + 1, 0, N + 1)
     const last = clamp(Math.floor((focus + half + 14) / pitch) + 1, 0, N + 1)
     if (this.first !== first || this.last !== last) {
@@ -209,7 +181,7 @@ export class Flight {
       this.last = last
       const graphs = []
       for (let i = first; i <= last; i++) {
-        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i, this.lanes, overview))
+        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i, this.lanes))
         graphs.push(this.blocks.get(i))
       }
       r.load(...graphs)
@@ -222,17 +194,22 @@ export class Flight {
       this.graphs = graphs
       canvas.dataset.range = first + '-' + last
     }
+    // Subpixel strands add together at a distance. Fade the light, keeping
+    // every sheet and route in its original position.
+    const gain = Math.min(1, scale / 10)
     for (const g of this.graphs) {
-      if (g.frame === this.pass && g.team === this.team) continue
+      const changed = g.frame !== this.pass || g.team !== this.team
+      if (!changed && g.gain === gain) continue
       g.team = this.team
-      bindRoutes(g, this.pass, this.team)
-      r.update(g, this.pass, clamp(g.index, 1, N))
+      g.gain = gain
+      bindRoutes(g, this.pass, this.team, gain)
+      if (changed) r.update(g, this.pass, clamp(g.index, 1, N))
       g.frame = this.pass
     }
     r.draw(c, {
       phase: t,
       time: t * 2.5,
-      scale: overview ? Math.max(10, scale) : scale,
+      scale,
       current: layer,
       open: 1,
       playing: true,
@@ -281,12 +258,19 @@ export class Flight {
     )
     for (const g of this.graphs) {
       const i = g.index
-      if (this.overview) {
+      if (this.scale < 9) {
+        const offset = 5 + 18 / this.scale
         const stride = this.scale < 0.8 ? 10 : this.scale < 2 ? 5 : this.scale < 4 ? 2 : 1
         if (!i || i > N)
-          this.label(i ? 'Output' : 'Input', location(i ? end : 0), 5.4, 0, i ? '#ffd184' : '#65ffed')
+          this.label(
+            i ? 'Output' : 'Input',
+            location(i ? end : 0),
+            offset + 24 / this.scale,
+            0,
+            i ? '#ffd184' : '#65ffed',
+          )
         else if (i === l || i % stride === 0 || (i === 1 && stride < 5))
-          this.label('L' + two(i), center(i), i === l ? -3.8 : 3.8, 0, '#73ffee', i === l)
+          this.label('L' + two(i), center(i), i === l ? -offset : offset, 0, '#73ffee', i === l)
         continue
       }
       if (!i) {

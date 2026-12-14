@@ -1,0 +1,18 @@
+{
+  "settings": {
+    "brief": "How would you build a research station beneath the ice on Europa?",
+    "agents": 4,
+    "limit": 128,
+    "synthesize": true
+  },
+  "counts": {
+    "fixed": 2316792960,
+    "vision": 446571248,
+    "expert": 32212254720,
+    "ngram": 20480395008,
+    "embedding": 508559360
+  },
+  "rows": 1040,
+  "chunkSize": 16,
+  "bytes": 131432210
+}

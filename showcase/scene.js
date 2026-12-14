@@ -74,7 +74,7 @@ export function mountScene(onView, onLayer, advance) {
       flight.dirty = true
       flight.layer = null
     } else flight?.play(false)
-    $('flight').hidden = mode !== 'flight'
+    $('tokenPairs').hidden = $('flight').hidden = mode !== 'flight'
     $('viewport').hidden = mode === 'grid' || mode === 'flight'
     $('map').hidden = mode !== 'grid'
     $('flightCamera').hidden = $('fitFlight').hidden = mode !== 'flight'

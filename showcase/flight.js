@@ -145,6 +145,12 @@ export class Flight {
     this.dirty = true
   }
   set(pass, lanes) {
+    if (this.buffering) {
+      this.buffering = false
+      this.phase = 0
+      this.dirty = true
+      this.pass = pass
+    }
     const sameBatch =
       this.lanes?.length === lanes.length && lanes.every((a, i) => a.frame === this.lanes[i].frame)
     if (!sameBatch) this.dirty = true
@@ -167,12 +173,18 @@ export class Flight {
   }
   tick(dt) {
     if (!this.pass || root.hidden || (!this.running && !this.dirty)) return
+    if (this.buffering) return
     if (this.running) {
       this.phase += (dt * Number($('rate').value)) / 2.5
       if (this.phase >= end) {
         this.advancing = true
         const more = this.advance()
         this.advancing = false
+        if (more === null) {
+          this.buffering = true
+          this.phase = end
+          return
+        }
         if (more) this.phase -= end
         else {
           this.phase = end
@@ -321,7 +333,7 @@ export class Flight {
           for (const { slot, color, pass } of this.lanes)
             if (pass.choices[0][0] >= 0)
               this.label(
-                short(pass.choices[0][1]),
+                short(pass.choices[0][1]) + ' · #' + pass.choices[0][0],
                 location(end),
                 laneY(slot) - 0.54,
                 0,
@@ -331,7 +343,7 @@ export class Flight {
           continue
         }
         this.label(
-          pass.choices[0][0] < 0 ? 'Prompt' : short(pass.choices[0][1]),
+          pass.choices[0][0] < 0 ? 'Prompt' : short(pass.choices[0][1]) + ' · #' + pass.choices[0][0],
           location(end),
           -0.9,
           0,

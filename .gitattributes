@@ -5,3 +5,7 @@ data/*.json linguist-generated=true
 data/LICENSE-QWEN.txt text eol=lf
 docs/*.png binary
 docs/*.mp4 binary
+replay/*.bin binary
+replay/live.js -diff -text linguist-generated=true
+replay/style.css -diff -text linguist-generated=true
+replay/index.html linguist-generated=true

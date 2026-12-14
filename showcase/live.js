@@ -1,16 +1,26 @@
+import { openRecording } from './recording.js'
 import { frameAt, paintActivity, recordSpeed } from './activity.js'
 import { monitorMemory, RunMetrics } from './metrics.js'
 import { mountScene } from './scene.js'
 const $ = id => document.getElementById(id)
 const sessionKey = document.querySelector('meta[name=atlas]').content
-monitorMemory(sessionKey)
+if (sessionKey) monitorMemory(sessionKey)
 const names = ['Engineer', 'Scientist', 'Designer', 'Strategist', 'Lead']
 const colors = ['#54e4cf', '#86adff', '#c9a0ff', '#ffc378', '#ff99bf']
 const fmt = n => n.toLocaleString('en-US')
 const percent = n => (n * 100).toFixed(2) + '%'
 const map = $('map'),
   ctx = map.getContext('2d')
-const inventory = await fetch('/manifest.json').then(r => r.json())
+const inventory = await fetch('./manifest.json').then(r => r.json())
+const recording = sessionKey
+  ? null
+  : await openRecording(inventory).catch(err => {
+      $('error').textContent = err.message
+      $('status').textContent = 'Unavailable'
+      throw err
+    })
+let loading = null,
+  resident = []
 const expertSize = inventory.counts.expert / 10240
 const fixed = inventory.counts.fixed
 const perToken = fixed + 320 * expertSize + 2048 + 16 * 128
@@ -61,7 +71,7 @@ function addAgent(i) {
 function stopReplay() {
   clearInterval(replayTimer)
   replayTimer = null
-  $('replay').textContent = 'Replay'
+  $('replay').textContent = recording ? 'Replay run' : 'Replay'
 }
 function reset() {
   stopReplay()
@@ -135,7 +145,13 @@ function receive(e) {
   tokens.add(e.token)
   e.lookups.forEach((v, h) => lookups.add(h + ':' + v))
   const produced = recordSpeed(a, e)
-  a.frames.push({ ...entry, count: a.generated, rate: a.rate, layers, vectors: decodeVectors(vectors) })
+  a.frames.push({
+    ...entry,
+    count: a.generated,
+    rate: a.rate,
+    layers,
+    ...(recording ? { row: processed } : { vectors: decodeVectors(vectors) }),
+  })
   if (produced) {
     $('speed').textContent = fmt(metrics.output(e.elapsed, a.generated))
     $('outputTotal').textContent = fmt(metrics.total)
@@ -169,6 +185,79 @@ $('teamPaths').onclick = () => {
   if (teamPaths && !following) focusTeam()
   schedule()
 }
+// Pause the visual clock on an uncached step. An older fetch must never
+// replace the user's current selection after a scrub or agent change.
+function prepareFrames(frames) {
+  if (frames.every(f => f.vectors)) {
+    loading = null
+    $('status').textContent = 'Recorded run'
+    return true
+  }
+  const key = frames.map(f => f.row).join(',')
+  if (loading === key) return false
+  loading = key
+  $('status').textContent = 'Loading vectors'
+  recording
+    .vectors(frames)
+    .then(values => {
+      if (loading !== key) return
+      for (const f of resident) delete f.vectors
+      resident = frames
+      frames.forEach((f, i) => (f.vectors = values[i]))
+      loading = null
+      schedule()
+    })
+    .catch(err => {
+      if (loading !== key) return
+      $('error').textContent = err.message + ' Reload to retry.'
+      $('status').textContent = 'Unavailable'
+      stopReplay()
+    })
+  return false
+}
+function showTokenPairs(lanes, f) {
+  const pairs = $('tokenPairs')
+  const inputs = lanes.length
+    ? lanes
+    : [
+        {
+          slot: selected,
+          name: f === preview ? 'Preview' : names[selected],
+          color: colors[selected],
+          frame: f,
+        },
+      ]
+  if (
+    pairs.children.length === inputs.length &&
+    inputs.every(({ frame }, i) => pairs.children[i].frame === frame)
+  )
+    return
+  pairs.replaceChildren(
+    ...inputs.map(({ frame, slot, name, color }) => {
+      const card = document.createElement('div')
+      card.frame = frame
+      card.style.setProperty('--tone', color)
+      const generated = frame.predicted >= 0
+      const phase = !generated ? 'Prompt' : frame.pos === agents[slot].length - 1 ? 'First output' : 'Decode'
+      card.innerHTML =
+        '<div><strong></strong><span></span></div><div><code></code><b>→</b><code></code></div>'
+      card.querySelector('strong').textContent = name
+      card.querySelector('span').textContent = frame === preview ? 'Warm-up' : phase
+      const [input, output] = card.querySelectorAll('code')
+      function show(el, label, text, id) {
+        el.textContent = JSON.stringify(text)
+        const number = document.createElement('small')
+        number.textContent = label + ' #' + id
+        el.append(number)
+        el.title = label + ' ' + JSON.stringify(text) + ' #' + id
+      }
+      show(input, 'In', frame.text, frame.token)
+      if (generated) show(output, 'Out', frame.prediction, frame.predicted)
+      else output.textContent = 'No output'
+      return card
+    }),
+  )
+}
 function render() {
   pending = false
   const team = agents.slice(0, 4)
@@ -185,6 +274,11 @@ function render() {
   if (following) $('cursor').value = ready - 1
   const j = Number($('cursor').value),
     f = ready ? frames[j] : null
+  if (recording && f) {
+    const step = selected === 4 ? [f] : team.map(a => a.frames[j]).filter(Boolean)
+    if (!prepareFrames(step)) return
+    if (replayTimer) recording.prefetch(f)
+  }
   const lanes =
     together && f
       ? team
@@ -219,7 +313,7 @@ function render() {
   $('follow').textContent = following ? 'Pause' : 'Latest'
   $('replay').disabled = !n
   $('replay').hidden = flying
-  $('follow').hidden = flying
+  $('follow').hidden = flying || !!recording
   $('stripLabel').textContent =
     (following ? 'Latest' : 'Replay') + ' routes · Layer ' + (layer + 1) + ' · Experts 0–255'
   $('subject').textContent = f ? names[selected] : 'Preview'
@@ -230,11 +324,14 @@ function render() {
       : (j < agent.length ? 'Prompt' : 'Decode') + ' · 320 selections'
     : 'The quick brown fox · warm-up'
   const inspected = f || (flying ? preview : null)
+  if (flying && inspected) showTokenPairs(lanes, inspected)
   $('token').textContent = inspected
     ? JSON.stringify(inspected.text) +
       ' #' +
       inspected.token +
-      (inspected.predicted >= 0 ? ' → #' + inspected.predicted : '')
+      (inspected.predicted >= 0
+        ? ' → ' + (flying ? JSON.stringify(inspected.prediction) + ' ' : '') + '#' + inspected.predicted
+        : '')
     : 'Waiting for input'
   $('token').title = $('token').textContent
   $('routes').replaceChildren()
@@ -328,9 +425,11 @@ function decodeVectors(encoded) {
     : Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
   return new Uint16Array(bytes.buffer, bytes.byteOffset, 42 * 2048)
 }
-const preview = await fetch('/preview.json').then(r => r.json())
-preview.layers = decode(preview.routes, false)
-preview.vectors = decodeVectors(preview.vectors)
+const preview = recording ? null : await fetch('/preview.json').then(r => r.json())
+if (preview) {
+  preview.layers = decode(preview.routes, false)
+  preview.vectors = decodeVectors(preview.vectors)
+}
 const drawScene = mountScene(
   (mode, l) => {
     if (flying && mode !== 'flight' && !agents?.[selected]?.frames.length) following = true
@@ -354,10 +453,11 @@ const drawScene = mountScene(
     schedule()
   },
   () => {
+    if (loading !== null) return null
     if (!advanceToken(teamPaths)) return false
     // Commit the next token and all its agent cards before drawing the new flight.
     render()
-    return true
+    return loading === null ? true : null
   },
 )
 function drawGrid(frame) {
@@ -432,6 +532,7 @@ $('replay').onclick = () => {
   $('replay').textContent = 'Stop'
   schedule()
   replayTimer = setInterval(() => {
+    if (loading !== null) return
     if (!advanceToken(true)) stopReplay()
     schedule()
   }, 120)
@@ -458,60 +559,81 @@ $('save').onclick = () => {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
-document.querySelector('form').onsubmit = async event => {
-  event.preventDefault()
-  if (running) return
-  if (flying) document.querySelector('[data-view=model]').click()
-  running = true
-  processed = 0
-  reset()
-  $('error').textContent = ''
-  $('status').textContent = 'Starting'
-  const controls = document.querySelectorAll('form input,form button,form select')
-  controls.forEach(el => (el.disabled = true))
-  try {
-    const response = await fetch('/run', {
-      method: 'POST',
-      headers: {
-        'X-Atlas-Session': sessionKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        brief: $('brief').value,
-        agents: $('agents').value,
-        limit: $('limit').value,
-        synthesize: $('lead').checked,
-      }),
-    })
-    if (!response.ok)
-      throw Error(
-        response.status === 409
-          ? 'A team is already running. Wait for it to finish.'
-          : 'Reload Atlas and try again.',
-      )
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-    let buffer = ''
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      const lines = (buffer + value).split('\n')
-      buffer = lines.pop()
-      for (const line of lines) receive(JSON.parse(line))
+if (!recording)
+  document.querySelector('form').onsubmit = async event => {
+    event.preventDefault()
+    if (running) return
+    if (flying) document.querySelector('[data-view=model]').click()
+    running = true
+    processed = 0
+    reset()
+    $('error').textContent = ''
+    $('status').textContent = 'Starting'
+    const controls = document.querySelectorAll('form input,form button,form select')
+    controls.forEach(el => (el.disabled = true))
+    try {
+      const response = await fetch('/run', {
+        method: 'POST',
+        headers: {
+          'X-Atlas-Session': sessionKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          brief: $('brief').value,
+          agents: $('agents').value,
+          limit: $('limit').value,
+          synthesize: $('lead').checked,
+        }),
+      })
+      if (!response.ok)
+        throw Error(
+          response.status === 409
+            ? 'A team is already running. Wait for it to finish.'
+            : 'Reload Atlas and try again.',
+        )
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+      let buffer = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        const lines = (buffer + value).split('\n')
+        buffer = lines.pop()
+        for (const line of lines) receive(JSON.parse(line))
+      }
+      if (!trace.at(-1)?.complete) throw Error('Stream ended early.')
+      $('status').textContent = 'Complete'
+    } catch (err) {
+      $('error').textContent = err.message
+      $('status').textContent = 'Stopped'
+    } finally {
+      running = false
+      schedule()
+      controls.forEach(el => (el.disabled = false))
+      $('save').disabled = !processed
     }
-    if (!trace.at(-1)?.complete) throw Error('Stream ended early.')
-    $('status').textContent = 'Complete'
-  } catch (err) {
-    $('error').textContent = err.message
-    $('status').textContent = 'Stopped'
-  } finally {
-    running = false
-    schedule()
-    controls.forEach(el => (el.disabled = false))
-    $('save').disabled = !processed
   }
-}
 new ResizeObserver(schedule).observe(map)
 reset()
+if (recording) {
+  processed = 0
+  for (const e of recording.events) receive(e)
+  following = false
+  selected = 0
+  $('cursor').max = agents[0].frames.length - 1
+  $('cursor').value = Math.min(
+    ...agents.slice(0, 4).map(a => a.frames.length - 1),
+    Math.max(...agents.slice(0, 4).map(a => a.length)) + 15,
+  )
+  $('save').disabled = false
+  $('rate').value = '105'
+  const summary = document.createElement('div')
+  summary.className = 'recorded-brief'
+  const note = document.createElement('span')
+  note.textContent = 'Recorded on Mac · ' + Math.round(inventory.bytes / 1e6) + ' MB for full replay'
+  summary.append(inventory.settings.brief, note)
+  $('error').before(summary)
+} else {
+  $('start').disabled = false
+  $('status').textContent = 'Ready'
+}
 if (location.hash === '#flight') $('flightTab').click()
-$('start').disabled = false
-$('status').textContent = 'Ready'

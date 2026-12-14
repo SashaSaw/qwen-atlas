@@ -1,4 +1,10 @@
-# Local multi-agent showcase
+# Multi-agent showcase
+
+[Open the Europa recording in Token Flight](https://sashasaw.github.io/qwen-atlas/replay/#flight) or [replay the team run](https://sashasaw.github.io/qwen-atlas/replay/). No local engine or model is needed. The recorded run contains four agents and a Lead, 486 output tokens and 1,040 input rows. Speeds are the original measurements. Vectors load on demand, about 131 MB for the complete run.
+
+In Token Flight the colour-coded cards show the exact input and predicted output for each active agent. Prompt processing has no output until the final prompt token. During decode the preceding prediction becomes the next input. Hover over a token to see its full text and ID.
+
+## Run locally
 
 From the Atlas root, run `npm run showcase`. Open [the dashboard](http://127.0.0.1:4174) when the terminal says Atlas is ready. Stop with Ctrl+C to free GPU memory.
 
@@ -50,3 +56,10 @@ The build generates a private header in `.cache/showcase` that redirects the thr
 Counts use the checkpoint's unpacked tensor shapes. Each forward row includes all fixed text weights, 320 expert slices, one input embedding row and 16 n-gram rows. The team counter deduplicates these by layer/expert, token ID and head/row across both phases. Counts exclude vision, quantization metadata and caches. They describe logical parameter selection. No memory bus or causal contribution measurements are made.
 
 With the server idle on port 4174, run `node tests/showcase-scene.mjs` for WebGL, layer expansion and mobile layout, then `node tests/showcase.mjs` after installing Playwright Chromium. This performs real generation, checks the exported routes for every row, exercises navigation and saves a preview in `artifacts/showcase.png`.
+
+
+## Rebuild the hosted recording
+
+Run `node showcase/pages.mjs` to rebuild the static UI from the local showcase. The recording is already in `replay/`. Serve it with `python3 -m http.server 4186 --bind 127.0.0.1 --directory replay` and run `node tests/pages.mjs` against it.
+
+To capture a fresh Europa session while the local server is ready, run `python3 showcase/capture.py` from the project root. The raw response stays in `.cache/europa/`. The capture script refuses to overwrite a previous recording. Run `python3 showcase/package_replay.py` to encode the public trace and lossless BF16 vector chunks. Rebuild the UI, check the test expectations against the new recording and review generated content before publishing. GitHub Pages serves `replay/` from the root of `main`.

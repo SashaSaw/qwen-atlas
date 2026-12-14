@@ -1,4 +1,4 @@
-import { TeamPaths } from './team-paths.js'
+import { discard, laneY } from './team-paths.js'
 import { OrthographicCamera, Vector3 } from 'three'
 import { Renderer } from '../src/gl.js'
 import { CanvasRenderer } from '../src/canvas.js'
@@ -19,12 +19,14 @@ const $ = id => document.getElementById(id)
 const root = $('flight')
 const canvas = $('flightScene')
 const v = new Vector3()
+const deviation = values =>
+  Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length) || 1
 const short = text => clean(text).slice(0, 18)
 
 export class Flight {
   constructor(onLayer) {
     this.onLayer = onLayer
-    this.paths = new TeamPaths(root, $('flightLabels'))
+
     const context = canvas.getContext('webgl2', { alpha: false, antialias: false })
     this.renderer = context ? new Renderer(canvas, context) : new CanvasRenderer(canvas)
     this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
@@ -33,6 +35,14 @@ export class Flight {
     this.zoom = 1
     this.yaw = 0.49
     this.labels = []
+    this.packets = [$('packet')]
+    while (this.packets.length < 4) {
+      const copy = $('packet').cloneNode()
+      copy.removeAttribute('id')
+      copy.className = 'agent-packet'
+      $('packet').after(copy)
+      this.packets.push(copy)
+    }
     this.play(false)
     $('playFlight').onclick = () => {
       if (this.phase >= end) this.seek(0)
@@ -74,6 +84,17 @@ export class Flight {
     const sameBatch =
       this.lanes?.length === lanes.length && lanes.every((a, i) => a.frame === this.lanes[i].frame)
     if (!sameBatch) this.dirty = true
+    const key = lanes.map(a => a.slot).join(',')
+    if (key !== this.key) {
+      this.key = key
+      for (const g of this.blocks.values()) discard(this.renderer, g)
+      this.blocks.clear()
+      this.first = null
+    }
+    if (!sameBatch) {
+      this.team = []
+      for (const lane of lanes) this.team[lane.slot] = lane.pass
+    }
     this.lanes = lanes
     this.multi = lanes.length > 1
     if (pass !== this.pass) {
@@ -124,44 +145,26 @@ export class Flight {
       this.last = last
       const graphs = []
       for (let i = first; i <= last; i++) {
-        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i))
+        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i, this.lanes))
         graphs.push(this.blocks.get(i))
       }
       r.load(...graphs)
       for (const [i, g] of this.blocks) {
         if (i < first - 1 || i > last + 1) {
-          if (r.release) r.release(g)
-          else r.resources.delete(g)
+          discard(r, g)
           this.blocks.delete(i)
         }
       }
       this.graphs = graphs
     }
     for (const g of this.graphs) {
-      if (g.frame === this.pass && g.multi === this.multi) continue
-      g.multi = this.multi
-      for (const p of g.plates) if (p.expert != null) p.pose.opacity = this.multi ? 0 : 1
-      for (const w of g.cables) w.pose.gain = 1
-      for (const dot of g.dots) dot.pose.gain = this.multi ? 0 : 1
-      bindRoutes(g, this.pass)
-      if (this.multi)
-        for (const w of g.cables)
-          w.pose.gain = w.lookup || w.target.expert != null || w.source.expert != null ? 0 : 0.34
+      if (g.frame === this.pass && g.team === this.team) continue
+      g.team = this.team
+      bindRoutes(g, this.pass, this.team)
       r.update(g, this.pass, clamp(g.index, 1, N))
       g.frame = this.pass
     }
     r.draw(c, { phase: t, time: t * 2.5, scale, current: layer, open: 1, playing: true, tracing: true })
-    this.paths.draw(
-      this.lanes,
-      w,
-      h,
-      t,
-      (x, y, z) => {
-        const p = v.set(x, y, z).project(c)
-        return { x: ((1 + p.x) * w) / 2, y: ((1 - p.y) * h) / 2 }
-      },
-      this.graphs,
-    )
     this.annotate(t, layer)
   }
   label(text, x, y, z, color, hot = false) {
@@ -185,10 +188,37 @@ export class Flight {
   annotate(t, l) {
     const pass = this.pass
     this.used = 0
+    root.classList.toggle('multi', this.multi)
+    canvas.setAttribute(
+      'aria-label',
+      this.multi
+        ? this.lanes
+            .map(
+              ({ name, pass }) =>
+                name +
+                ' #' +
+                pass.id +
+                ' · L' +
+                l +
+                ' ' +
+                pass.layers[l - 1].ids.map(id => 'E' + id).join(' '),
+            )
+            .join(' · ')
+        : 'Expanded decoder path from embedding through forty layers',
+    )
     for (const g of this.graphs) {
       const i = g.index
       if (!i) {
         if (this.multi) {
+          for (const { slot, color, pass } of this.lanes)
+            this.label(
+              short(pass.text) + ' · #' + pass.id,
+              location(0),
+              laneY(slot) - 0.54,
+              0,
+              color,
+              t < 0.5,
+            )
           this.label('Embedding', location(0.5), 3.1, 0, '#65ffed')
           continue
         }
@@ -196,7 +226,19 @@ export class Flight {
         this.label('Embedding · row ' + pass.id, location(0.5), 3.1, 0, '#65ffed', t >= 0.5 && t < 1)
       } else if (i > N) {
         this.label('LM head', location(N + 1.5), 3.2, 0, '#ffd184')
-        if (this.multi) continue
+        if (this.multi) {
+          for (const { slot, color, pass } of this.lanes)
+            if (pass.choices[0][0] >= 0)
+              this.label(
+                short(pass.choices[0][1]),
+                location(end),
+                laneY(slot) - 0.54,
+                0,
+                color,
+                t >= end - 0.5,
+              )
+          continue
+        }
         this.label(
           pass.choices[0][0] < 0 ? 'Prompt' : short(pass.choices[0][1]),
           location(end),
@@ -213,13 +255,21 @@ export class Flight {
         this.label('Router', x + 2.75, 3.05, 0, '#ccb0ff')
         this.label('Merge', x + 10.3, -3, 0, '#ffce82')
         if (i === 2) this.label('N-grams', x - 12.13, 3.65, 0, '#85ffcd')
-        if (this.multi) continue
-        const info = pass.layers[i - 1]
+
         for (const p of g.plates) {
           if (p.expert == null || !p.src.endsWith('up_proj')) continue
+          if (this.multi && this.scale < 32 && p.slot != null) continue
+          const info = (this.team[p.slot] ?? pass).layers[i - 1]
           const shared = p.expert === 8
           const title = shared ? 'Shared ' + pct(info.shared) : 'E' + info.ids[p.expert]
-          this.label(title, p.x, p.y, p.z, shared ? '#ffd183' : '#efd9ff', t >= i + 0.54 && t < i + 0.84)
+          this.label(
+            title,
+            p.x,
+            p.y,
+            p.z,
+            shared ? '#ffd183' : p.slot != null ? p.color : '#efd9ff',
+            t >= i + 0.54 && t < i + 0.84,
+          )
         }
       }
     }
@@ -235,17 +285,35 @@ export class Flight {
     const stage = t < 0.5 ? -1 : t < 1 ? 0 : t >= N + 1 ? N + 1 : handoff ? l + 1 : l
     // A 32 × 64 travelling sheet carries the measured vector at each boundary.
     // Travel moves its coordinates only. Its values never interpolate.
-    const packet = $('packet')
-    packet.hidden = this.multi || !(stage === 0 || handoff || (t >= N + 1 && t < N + 1.5))
-    if (!packet.hidden) {
+    for (const [index, packet] of this.packets.entries()) {
+      const lane = this.lanes[index]
+      packet.hidden = (!lane && index > 0) || !(stage === 0 || handoff || (t >= N + 1 && t < N + 1.5))
+      if (packet.hidden) continue
+      const source = lane?.pass ?? pass
+      if (packet.stage !== stage || packet.source !== source || packet.color !== lane?.color) {
+        packet.stage = stage
+        packet.source = source
+        packet.color = lane?.color
+        packet.style.outlineColor = lane?.color ?? ''
+        packet.style.boxShadow = lane ? '0 0 15px ' + lane.color + '99' : ''
+        const pixels = packet.getContext('2d')
+        pixels.clearRect(0, 0, 128, 256)
+        const values = source.vector(stage)
+        const rms = deviation(values)
+        for (let j = 0; j < values.length; j++) {
+          pixels.fillStyle = lane?.color ?? (values[j] < 0 ? '#b399ff' : '#61ffdf')
+          pixels.globalAlpha = 0.23 + 0.77 * Math.min(1, Math.abs(values[j]) / rms)
+          pixels.fillRect((j % 32) * 4, (63 - Math.floor(j / 32)) * 4, 3, 3)
+        }
+      }
       const u = handoff ? (t - l - 0.84) / 0.16 : stage === 0 ? (t - 0.5) * 2 : (t - N - 1) * 2
       const spread = stage === 0 ? u * u * (3 - 2 * u) : 1
       const x = handoff ? center(l) + 10.3 + 4.4 * u : location(t)
-      const y = (1 - spread) * 5 * (0.5 - (pass.id + 0.5) / VOCAB)
+      const y = (lane ? laneY(lane.slot) * spread : 0) + (1 - spread) * 5 * (0.5 - (source.id + 0.5) / VOCAB)
       const pos = v.set(x, y, 0).project(this.camera)
       const px = ((1 + pos.x) * this.w) / 2,
         py = ((1 - pos.y) * this.h) / 2
-      const size = this.scale * (0.04 + 0.96 * spread)
+      const size = (lane ? 0.32 : 1) * this.scale * (0.04 + 0.96 * spread)
       packet.style.transform =
         'translate(' +
         px +
@@ -274,15 +342,10 @@ export class Flight {
                 ? 'LM head input'
                 : 'L' + two(stage) + ' attention input') + ' · 2,048 values'
       if (stage < 0) return
-      const pixels = packet.getContext('2d')
-      pixels.clearRect(0, 0, 128, 256)
       const values = pass.vector(stage)
-      const rms = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length) || 1
+      const rms = deviation(values)
       for (let j = 0; j < values.length; j++) {
         ctx.fillStyle = values[j] < 0 ? '#b399ff' : '#61ffdf'
-        pixels.fillStyle = ctx.fillStyle
-        pixels.globalAlpha = 0.23 + 0.77 * Math.min(1, Math.abs(values[j]) / rms)
-        pixels.fillRect((j % 32) * 4, (63 - Math.floor(j / 32)) * 4, 3, 3)
         ctx.fillRect(j, 36, 1, -clamp((values[j] / rms) * 14, -36, 36))
       }
     }

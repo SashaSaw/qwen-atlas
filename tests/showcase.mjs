@@ -53,16 +53,27 @@ try {
   )
   await p.screenshot({ path: 'artifacts/agent-replay.png' })
   await p.click('#flightTab')
-  const paths = p.locator('#flight .team-paths')
+  const paths = p.locator('#flight.multi #flightScene')
   await paths.waitFor()
   const inputs = await paths.getAttribute('aria-label')
   await p.screenshot({ path: 'artifacts/showcase-team-input.png' })
+  await p.locator('#progress').evaluate(el => {
+    el.value = 0.85
+    el.dispatchEvent(new Event('input'))
+  })
+  await p.waitForSelector('.agent-packet:visible')
+  assert.equal(await p.locator('#packet:visible, .agent-packet:visible').count(), 4)
+  await p.screenshot({ path: 'artifacts/showcase-team-vectors.png' })
   await p.locator('#progress').evaluate(el => {
     el.value = 20.65
     el.dispatchEvent(new Event('input'))
   })
   await p.waitForFunction(() => document.querySelector('#operation').textContent.includes('Layer 20'))
   const routes = await paths.getAttribute('aria-label')
+  const labels = (await p.locator('#flightLabels span:visible').allTextContents()).filter(text =>
+    /^E[0-9]+$/.test(text),
+  )
+  assert.equal(labels.length, 32)
   await p.screenshot({ path: 'artifacts/showcase-team-routes.png' })
   await p.click('#teamPaths')
   await paths.waitFor({ state: 'hidden' })
@@ -101,7 +112,13 @@ try {
     const name = ['Engineer', 'Scientist', 'Designer', 'Strategist'][i]
     assert.ok(inputs.includes(name + ' #' + rows[65].token))
     const data = Buffer.from(rows[65].routes, 'base64')
-    const ids = Array.from({ length: 8 }, (_, j) => 'E' + data.readUInt32LE(19 * 68 + 4 * j))
+    const ids = Array.from({ length: 8 }, (_, j) => j)
+      .sort((a, b) => data.readFloatLE(19 * 68 + 32 + 4 * b) - data.readFloatLE(19 * 68 + 32 + 4 * a))
+      .map(j => 'E' + data.readUInt32LE(19 * 68 + 4 * j))
+    assert.deepEqual(
+      ids,
+      labels.filter((_, j) => j % 4 === i),
+    )
     assert.ok(routes.includes(name + ' #' + rows[65].token + ' · L20 ' + ids.join(' ')))
     assert.equal(outputs[i], rows[65].output)
     const partial = rows.slice(0, 66).filter(e => e.predicted >= 0)

@@ -1,4 +1,4 @@
-import { TeamPaths } from './team-paths.js'
+import { modelPaths } from './team-paths.js'
 import { Flight } from './flight.js'
 import { SceneView } from '../src/scene.js'
 import { fillIcons } from '../src/icons.js'
@@ -40,7 +40,7 @@ function passFor(frame) {
       // The expanded projections show the same input as their parent sheet.
       // An expert's fill fraction represents its share or independent gate.
       if (p.expert != null) {
-        const w = p.expert === 8 ? info.shared : info.scores[p.expert]
+        const w = p.score ?? (p.expert === 8 ? info.shared : info.scores[p.expert])
         const cells = new Float32Array(p.rows * p.cols)
         return cells.fill(1, 0, Math.round(w * cells.length))
       }
@@ -50,13 +50,8 @@ function passFor(frame) {
 }
 
 export function mountScene(onView, onLayer) {
-  let flight,
-    lanes = []
-  const paths = new TeamPaths($('viewport'), $('viewport').querySelector('.labels'))
-  const project = (id, y) => {
-    const p = scene.model.byId.get(id).pose
-    return scene.screen(p.x, p.y + y, p.z)
-  }
+  let flight
+  const flights = []
   fillIcons()
   let mode = 'model',
     last,
@@ -67,6 +62,7 @@ export function mountScene(onView, onLayer) {
     else if (id === 'stack') select('layer')
     else scene.showHover(id, true)
   })
+  const paths = modelPaths(scene)
   function select(next, layer) {
     mode = next
     for (const tab of views) {
@@ -113,19 +109,26 @@ export function mountScene(onView, onLayer) {
       // The pulse is a visual clock. Each frame already contains all layers.
       if (playing && !scene.reduce) scene.phase = (scene.phase + dt * 0.42) % 1
       scene.tick(dt, now, playing, 1)
-      paths.draw(mode === 'model' && scene.open < 0.05 ? lanes : [], scene.w, scene.h, scene.phase, project)
+      paths.position()
     }
     requestAnimationFrame(animate)
   }
   requestAnimationFrame(animate)
   select('model')
   const draw = (frame, l, moving, team) => {
-    lanes = team
     if (frame !== last) {
       last = frame
       scene.input = passFor(frame)
     }
-    if (mode === 'flight') return flight.set(scene.input, lanes)
+    if (mode === 'flight') {
+      for (const lane of team) {
+        if (flights[lane.slot]?.frame !== lane.frame)
+          flights[lane.slot] = lane.frame === frame ? scene.input : passFor(lane.frame)
+        lane.pass = flights[lane.slot]
+      }
+      return flight.set(scene.input, team)
+    }
+    paths.set(team)
     playing = moving
     scene.current = l + 1
     scene.set(mode, scene.input, l + 1, false, playing)

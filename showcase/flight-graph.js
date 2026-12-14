@@ -1,3 +1,4 @@
+import { colourBundles, splitExperts } from './team-paths.js'
 import { makeNetwork, palette } from '../src/network.js'
 import { N, VOCAB, clamp, sparse } from '../src/model.js'
 import { prepare } from '../src/unfold.js'
@@ -81,7 +82,7 @@ function connect(graph, source, target, count, lookup = false) {
 
 // All forty blocks are fully unfolded in the same world. Only the blocks
 // intersecting the camera need geometry and textures on the GPU.
-export function makeBlock(i) {
+export function makeBlock(i, lanes = []) {
   let graph
   if (i === 0 || i === N + 1) {
     const input = i === 0,
@@ -130,23 +131,28 @@ export function makeBlock(i) {
       90,
     )
   }
+  if (lanes.length) {
+    colourBundles(graph, lanes)
+    if (i > 0 && i <= N) splitExperts(graph, lanes, center(i))
+  }
   graph.visible = true
   graph.index = i
   return prepare(graph)
 }
 
-export function bindRoutes(graph, pass) {
+export function bindRoutes(graph, pass, team = []) {
   for (const w of graph.cables) {
+    const agent = team[w.slot] ?? pass
     if (w.lookup) {
       const input = graph.index === 0
-      const id = input ? pass.id : pass.choices[0][0]
+      const id = input ? agent.id : agent.choices[0][0]
       const row = 5 * (0.5 - (id + 0.5) / VOCAB)
       if (input) w.pose.c[1] = w.pose.d[1] = row
       else w.pose.a[1] = w.pose.b[1] = row
       w.pose.gain = id < 0 ? 0 : 1
     }
     if (w.source.id === 'router' && w.target.expert != null) {
-      const info = pass.layers[graph.index - 1]
+      const info = agent.layers[graph.index - 1]
       const id = info.ids[w.target.expert]
       // The router texture is 16 by 16, ordered from the bottom left.
       w.pose.a[1] = w.pose.b[1] = w.source.h * ((Math.floor(id / 16) + 0.5) / 16 - 0.5)
@@ -156,14 +162,19 @@ export function bindRoutes(graph, pass) {
     if (w.lookup) w.pose.a[2] = w.pose.b[2] = w.pose.c[2] = w.pose.d[2] = 0
     if (w.source.id === 'embed') {
       w.pose.a[2] = w.pose.b[2] = 0
-      w.pose.a[1] = w.pose.b[1] = 5 * (0.5 - (pass.id + 0.5) / VOCAB)
+      w.pose.a[1] = w.pose.b[1] = 5 * (0.5 - (agent.id + 0.5) / VOCAB)
     }
   }
+  for (const p of graph.plates)
+    if (p.slot != null) p.score = team[p.slot].layers[graph.index - 1].scores[p.expert]
   const endpoints = new Map()
   for (const w of graph.cables) {
     endpoints.set(w.a, w.pose.a)
     endpoints.set(w.d, w.pose.d)
   }
-  for (const dot of graph.dots) dot.pose.p = endpoints.get(dot.p) ?? dot.p
+  for (const dot of graph.dots) {
+    dot.pose.p = endpoints.get(dot.p) ?? dot.p
+    if (dot.slot != null && graph.index === N + 1) dot.pose.gain = team[dot.slot].choices[0][0] < 0 ? 0 : 1
+  }
   graph.revision++
 }

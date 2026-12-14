@@ -837,3 +837,42 @@ select:hover {
 #flightScene:active {
   cursor: grabbing;
 }
+#flightCamera {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: #090f19;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+#flightCamera button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  color: var(--sub);
+  cursor: pointer;
+  white-space: nowrap;
+}
+#flightCamera button:hover {
+  color: white;
+}
+#flightCamera button[aria-pressed='true'] {
+  color: var(--teal);
+  background: #102728;
+  border-color: #54e4cf55;
+}
+@media (max-width: 1190px) {
+  #flightCamera:not([hidden]) + #hint {
+    display: none;
+  }
+}
+@media (max-width: 650px) {
+  .legend:has(#flightCamera:not([hidden])) {
+    gap: 6px;
+  }
+  #flightCamera:not([hidden]) ~ #camera {
+    margin-left: 0;
+  }
+}

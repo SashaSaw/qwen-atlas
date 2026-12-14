@@ -25,6 +25,10 @@ try {
   await p.setViewportSize({ width: 390, height: 840 })
   await p.screenshot({ path: 'artifacts/showcase-mobile.png', fullPage: true })
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await p.click('#flightTab')
+  await p.waitForSelector('#flightCamera:visible')
+  await p.screenshot({ path: 'artifacts/flight-mobile.png', fullPage: true })
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

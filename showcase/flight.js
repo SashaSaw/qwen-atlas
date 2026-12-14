@@ -36,6 +36,10 @@ export class Flight {
     this.blocks = new Map()
     this.phase = 0
     this.zoom = 1
+    this.tracking = true
+    this.freeView = { zoom: 0, panX: (location(0) + location(end)) / 2, panY: 0 }
+    $('trackToken').onclick = () => this.setTracking(true)
+    $('freePan').onclick = () => this.setTracking(false)
     this.labels = []
     this.packets = [$('packet')]
     while (this.packets.length < 4) {
@@ -61,6 +65,10 @@ export class Flight {
     }
     canvas.onpointermove = e => {
       if (!canvas.hasPointerCapture(e.pointerId) || !this.drag) return
+      if (this.tracking) {
+        if (Math.hypot(e.clientX - this.drag.x, e.clientY - this.drag.y) < 3) return
+        this.setTracking(false, true)
+      }
       this.panX = clamp(
         this.drag.focus + (this.drag.x - e.clientX) / this.horizontal,
         location(0),
@@ -79,24 +87,42 @@ export class Flight {
     }
     new ResizeObserver(() => (this.dirty = true)).observe(root)
   }
+  setTracking(tracking, keepView = false) {
+    if (this.tracking === tracking) return
+    if (tracking) {
+      this.freeView = { zoom: this.zoom, panX: this.panX, panY: this.panY }
+      this.zoom = this.trackingZoom
+      this.panX = null
+      this.panY = 0
+    } else {
+      this.trackingZoom = this.zoom
+      if (keepView) this.panX = this.focus
+      else Object.assign(this, this.freeView)
+    }
+    this.tracking = tracking
+    $('trackToken').setAttribute('aria-pressed', tracking)
+    $('freePan').setAttribute('aria-pressed', !tracking)
+    this.dirty = true
+  }
   fit() {
+    this.setTracking(false)
     this.zoom = 0
-    this.panX = null
+    this.panX = (location(0) + location(end)) / 2
     this.panY = 0
     this.dirty = true
   }
   magnify(factor, pointer) {
     if (!factor) {
+      this.setTracking(true)
       this.zoom = 1
-      this.panX = null
-      this.panY = 0
     } else {
       const old = Math.max(this.minimum, this.zoom)
-      this.zoom = clamp(old * factor, this.minimum, 2.3)
-      if (this.zoom === this.minimum) return this.fit()
-      if (pointer != null && (this.panX != null || old === this.minimum)) {
+      const zoom = clamp(old * factor, this.minimum, 2.3)
+      if (zoom === this.minimum) return this.fit()
+      this.zoom = zoom
+      if (pointer != null && !this.tracking) {
         this.panX = clamp(
-          this.focus + ((pointer - this.w / 2) * (1 - old / this.zoom)) / this.horizontal,
+          this.focus + ((pointer - this.w / 2) * (1 - old / zoom)) / this.horizontal,
           location(0),
           location(end),
         )

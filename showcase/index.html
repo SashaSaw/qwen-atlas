@@ -130,6 +130,18 @@
           </div>
           <canvas id="map" hidden aria-label="Routing weights by layer and expert"></canvas>
           <div class="legend">
+            <div id="flightCamera" role="group" aria-label="Token flight camera" hidden>
+              <button
+                id="trackToken"
+                aria-pressed="true"
+                title="Follow the current token through every layer"
+              >
+                Follow token
+              </button>
+              <button id="freePan" aria-pressed="false" title="Keep the camera still while tokens move">
+                Free pan
+              </button>
+            </div>
             <span id="hint"></span>
             <div id="camera">
               <button id="teamPaths" aria-pressed="true" title="Show simultaneous agent paths" hidden>

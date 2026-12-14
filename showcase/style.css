@@ -965,3 +965,65 @@ select:hover {
     height: clamp(550px, 78vh, 780px);
   }
 }
+#transport #liveFlight {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+#liveFlight::before {
+  content: '●';
+  margin-right: 5px;
+}
+#transport #liveFlight[aria-pressed='true'] {
+  color: var(--teal);
+  background: #102728;
+  border-color: #54e4cf66;
+}
+#liveFlight[aria-pressed='true']::before {
+  text-shadow: 0 0 8px currentColor;
+}
+#flightWait:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #080d17;
+  z-index: 3;
+  color: var(--teal);
+  font: 13px var(--mono);
+}
+@media (max-width: 540px) {
+  #transport:has(#liveFlight:not([hidden])) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  #liveFlight:not([hidden]) ~ #progress {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+#autoFlight {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--sub);
+  font-size: 12px;
+}
+#fromFirst {
+  accent-color: var(--teal);
+}
+@media (max-width: 620px) {
+  #transport:has(#autoFlight:not([hidden])) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  #autoFlight:not([hidden]) {
+    flex-basis: 100%;
+  }
+}

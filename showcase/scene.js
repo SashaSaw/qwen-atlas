@@ -49,7 +49,7 @@ function passFor(frame) {
   }
 }
 
-export function mountScene(onView, onLayer, advance) {
+export function mountScene(onView, onLayer, advance, detach) {
   let flight
   const flights = []
   fillIcons()
@@ -70,10 +70,13 @@ export function mountScene(onView, onLayer, advance) {
       else tab.removeAttribute('aria-current')
     }
     if (mode === 'flight') {
-      flight ??= new Flight(onLayer, advance)
+      flight ??= new Flight(onLayer, advance, detach)
       flight.dirty = true
       flight.layer = null
-    } else flight?.play(false)
+    } else if (flight) {
+      flight.live = false
+      flight.play(false)
+    }
     $('tokenPairs').hidden = $('flight').hidden = mode !== 'flight'
     $('viewport').hidden = mode === 'grid' || mode === 'flight'
     $('map').hidden = mode !== 'grid'
@@ -118,7 +121,7 @@ export function mountScene(onView, onLayer, advance) {
   }
   requestAnimationFrame(animate)
   select('model')
-  const draw = (frame, l, moving, team) => {
+  const draw = (frame, l, moving, team, live = false) => {
     if (frame !== last) {
       last = frame
       scene.input = passFor(frame)
@@ -129,7 +132,7 @@ export function mountScene(onView, onLayer, advance) {
           flights[lane.slot] = lane.frame === frame ? scene.input : passFor(lane.frame)
         lane.pass = flights[lane.slot]
       }
-      return flight.set(scene.input, team)
+      return flight.set(scene.input, team, live, l)
     }
     paths.set(team)
     playing = moving
@@ -138,6 +141,10 @@ export function mountScene(onView, onLayer, advance) {
     scene.mark(mode === 'layer' ? l + 1 : 0)
     if (!playing) scene.phase = mode === 'layer' ? 0.75 : 0.08 + (l * 0.84) / 39
     scene.dirty = true
+  }
+  draw.playFromInput = () => {
+    flight.seek(0)
+    flight.play(true)
   }
   draw.pauseFlight = () => flight.play(false)
   draw.seekLayer = l => flight.seek(l + 1 + 0.65)

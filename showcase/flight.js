@@ -25,7 +25,7 @@ const deviation = values =>
 const short = text => clean(text).slice(0, 18)
 
 export class Flight {
-  constructor(onLayer, advance) {
+  constructor(onLayer, advance, detach) {
     this.advance = advance
     this.panY = 0
     this.onLayer = onLayer
@@ -51,7 +51,11 @@ export class Flight {
     }
     this.play(false)
     $('playFlight').onclick = () => {
-      if (this.phase >= end) this.seek(0)
+      if (this.live) {
+        this.live = false
+        detach()
+        this.seek(0)
+      } else if (this.phase >= end) this.seek(0)
       this.play(!this.running)
     }
     $('rewind').onclick = () => this.seek(0)
@@ -144,7 +148,11 @@ export class Flight {
     this.play(false)
     this.dirty = true
   }
-  set(pass, lanes) {
+  set(pass, lanes, live, layer) {
+    // Hold the chosen operation as batches arrive. Only the recorded
+    // activations and routes change, never the camera's flight position.
+    if (live && !this.live) this.seek(layer + 1 + 0.65)
+    this.live = live
     const sameBatch =
       this.lanes?.length === lanes.length && lanes.every((a, i) => a.frame === this.lanes[i].frame)
     if (!sameBatch) this.dirty = true
@@ -161,7 +169,7 @@ export class Flight {
     this.multi = lanes.length > 1
     if (pass !== this.pass) {
       this.pass = pass
-      if (!this.advancing && (!this.multi || !sameBatch)) this.seek(0)
+      if (!live && !this.advancing && (!this.multi || !sameBatch)) this.seek(0)
       this.dirty = true
     }
   }

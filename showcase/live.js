@@ -30,6 +30,7 @@ let agents,
   grid = false,
   flying = false,
   running = false,
+  autoFlight = false,
   trace,
   seen,
   tokens,
@@ -275,6 +276,20 @@ function render() {
   const active = team.filter(a => !a.frames.at(-1)?.done)
   if (together && following && active.length && agents[selected].frames.at(-1)?.done)
     selected = team.indexOf(active[0])
+  // Start at the earliest sampled output, even if several batches arrived
+  // together. Wait for all specialist rows at that position.
+  let startFlight = false
+  if (autoFlight && flying && following && team[0].length) {
+    const first = Math.min(...team.map(a => a.length)) - 1
+    if (team.every(a => a.frames[first])) {
+      autoFlight = false
+      startFlight = true
+      following = false
+      selected = teamPaths ? 0 : team.findIndex(a => a.length === first + 1)
+      $('cursor').max = agents[selected].frames.length - 1
+      $('cursor').value = first
+    }
+  }
   const agent = agents[selected],
     frames = agent.frames,
     n = frames.length
@@ -332,7 +347,23 @@ function render() {
       ? lanes.length + ' tokens · Step ' + (j + 1)
       : (j < agent.length ? 'Prompt' : 'Decode') + ' · 320 selections'
     : 'The quick brown fox · warm-up'
-  const inspected = f || (flying ? preview : null)
+  const live = flying && running && following
+  const waiting = flying && running && !f
+  $('autoFlight').hidden = !!recording || running
+  $('liveFlight').hidden = !flying || !running
+  $('liveFlight').setAttribute('aria-pressed', live)
+  $('liveFlight').textContent = live ? 'Live' : 'Go live'
+  $('liveFlight').title = live
+    ? 'Freeze this token while inference continues'
+    : 'Show the newest complete inference step'
+  $('flightWait').hidden = !waiting
+  if (waiting) {
+    $('subject').textContent = names[selected]
+    $('stage').textContent = 'Waiting for input'
+    $('tokenPairs').replaceChildren()
+    drawScene.pauseFlight()
+  }
+  const inspected = f || (flying && !waiting ? preview : null)
   if (flying && inspected) showTokenPairs(lanes, inspected)
   $('token').textContent = inspected
     ? JSON.stringify(inspected.text) +
@@ -344,7 +375,7 @@ function render() {
     : 'Waiting for input'
   $('token').title = $('token').textContent
   $('routes').replaceChildren()
-  $('shared').textContent = f || flying ? 'Shared gate ' + percent((f || preview).layers[layer].gate) : ''
+  $('shared').textContent = inspected ? 'Shared gate ' + percent(inspected.layers[layer].gate) : ''
   updateIndices(inspected)
   $('counts').textContent = inspected
     ? fmt(perToken) + ' logical parameters per input · Inspect tensors'
@@ -363,8 +394,8 @@ function render() {
   $('lookups').textContent = inspected
     ? 'Input row ' + inspected.token + ' · N-gram rows by head (0–15) · ' + inspected.lookups.join(', ')
     : ''
-  if (f || flying)
-    for (const { id, w } of [...(f || preview).layers[layer].pairs].sort((a, b) => b.w - a.w)) {
+  if (inspected)
+    for (const { id, w } of [...inspected.layers[layer].pairs].sort((a, b) => b.w - a.w)) {
       const el = document.createElement('div')
       el.className = 'route'
       el.innerHTML = 'E' + id + '<span>' + percent(w) + '</span><div></div>'
@@ -372,6 +403,7 @@ function render() {
       el.lastChild.style.background = colors[selected]
       $('routes').append(el)
     }
+  if (waiting) return
   if (grid) drawGrid(f || preview)
   else
     drawScene(
@@ -379,7 +411,9 @@ function render() {
       layer,
       !!replayTimer || (running && following && !!f && !f.done),
       lanes.length > 1 ? lanes : [],
+      live,
     )
+  if (startFlight) drawScene.playFromInput()
 }
 
 function updateIndices(frame) {
@@ -442,12 +476,13 @@ if (preview) {
 const drawScene = mountScene(
   (mode, l) => {
     if (flying && mode !== 'flight' && !agents?.[selected]?.frames.length) following = true
+    if (mode !== 'flight') autoFlight = false
     view = mode
-    if (mode === 'flight' && following && teamPaths) focusTeam()
+    if (mode === 'flight' && !running && following && teamPaths) focusTeam()
     flying = mode === 'flight'
     if (flying) {
       stopReplay()
-      following = false
+      if (!running) following = false
     }
     grid = mode === 'grid'
     if (l != null) {
@@ -469,7 +504,24 @@ const drawScene = mountScene(
     render()
     return true
   },
+  () => {
+    following = false
+    schedule()
+  },
 )
+$('fromFirst').onchange = () => {
+  if ($('fromFirst').checked && $('rate').value === '1') $('rate').value = '105'
+}
+$('liveFlight').onclick = () => {
+  if (!running || !flying) return
+  autoFlight = false
+  following = !following
+  if (following) {
+    drawScene.pauseFlight()
+    if (agents[4]) selected = 4
+  }
+  schedule()
+}
 function drawGrid(frame) {
   const W = map.clientWidth,
     H = map.clientHeight,
@@ -557,8 +609,16 @@ function advanceToken(team) {
     else if (agents[4]?.frames.length) {
       target = 4
       next = 0
-    } else return false
+    } else return running && flying ? null : false
   }
+  if (
+    running &&
+    flying &&
+    team &&
+    target !== 4 &&
+    agents.slice(0, 4).some(a => !a.frames[next] && !a.frames.at(-1)?.done)
+  )
+    return null
   if (recording && flying) {
     const step =
       target === 4
@@ -604,8 +664,9 @@ if (!recording)
   document.querySelector('form').onsubmit = async event => {
     event.preventDefault()
     if (running) return
-    if (flying) document.querySelector('[data-view=model]').click()
+    if (flying) drawScene.pauseFlight()
     running = true
+    autoFlight = flying && $('fromFirst').checked
     processed = 0
     reset()
     $('error').textContent = ''
@@ -647,7 +708,10 @@ if (!recording)
       $('error').textContent = err.message
       $('status').textContent = 'Stopped'
     } finally {
+      if (flying && following) render()
       running = false
+      autoFlight = false
+      if (flying) following = false
       schedule()
       controls.forEach(el => (el.disabled = false))
       $('save').disabled = !processed

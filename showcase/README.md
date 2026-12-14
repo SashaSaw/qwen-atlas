@@ -23,6 +23,12 @@ From the Atlas root, run `npm run showcase`. Open [the dashboard](http://127.0.0
 4. **Pause** freezes the inspector and agent cards while inference continues. **Replay** advances all team cards together by inference step, then plays the Lead. Each card highlights the newest text and shows the recorded speed and routes at that step. Drag the timeline, step, replay, or select **Latest**. Input IDs appear before the arrow. A prediction appears after the arrow when sampling begins. The last prediction has no new routes until fed back into the model.
 5. **Save trace** downloads the session as NDJSON including prompts and model text. Save before starting another team or refreshing. The dashboard replays in memory only. The manifest is available under the parameter count.
 
+## Watch a live flight
+
+Open [Token Flight](http://127.0.0.1:4174/#flight) on the Mac and press **Run team**, or switch to Token Flight while the team is running. **Live** holds the selected layer and operation while the tokens, vectors and expert paths update together. Select another layer or scrub to any operation. Click **Live** to freeze a step, or **Play** to follow that token from the input. **Go live** returns to the newest complete step.
+
+Check **Play from first output** before starting a run to animate the first prediction and each subsequent step in order. The default speed switches to one step per second. The animation can fall behind inference and keeps playing after the run finishes. The live view may skip intermediate steps between display frames. Every step remains in the local timeline. inferd reports all layers together per input, so animation timing illustrates the sequence of operations.
+
 ## Follow simultaneous tokens in slow motion
 
 Open [Token flight](http://127.0.0.1:4174/#flight) and press **Play** to try the warm-up token. For a team run, choose an agent, use the bottom timeline to select an input, then choose **Token flight**. Press **Play** to fly through successive inputs from that position. Manually choosing an input pauses and rewinds its flight. Return to Model view and press **Latest** to follow live generation.

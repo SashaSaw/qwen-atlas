@@ -98,7 +98,16 @@
             <div id="vectorReadout">
               <canvas width="2048" height="72" id="vectorPlot"></canvas><span id="vectorSource"></span>
             </div>
+            <div id="flightWait" hidden>Waiting for inferd…</div>
             <div id="transport">
+              <label
+                id="autoFlight"
+                hidden
+                title="On the next run, fly through each step in order while inferd keeps generating"
+              >
+                <input type="checkbox" id="fromFirst" /> Play from first output
+              </label>
+              <button id="liveFlight" aria-pressed="false" hidden>Live</button>
               <button id="rewind" title="Back to input" aria-label="Back to input">
                 <i data-icon="RotateCcw 15"></i>
               </button>

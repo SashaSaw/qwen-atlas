@@ -1,0 +1,257 @@
+import { OrthographicCamera, Vector3 } from 'three'
+import { Renderer } from '../src/gl.js'
+import { CanvasRenderer } from '../src/canvas.js'
+import { clamp, clean, N, pct, two, VOCAB } from '../src/model.js'
+import {
+  bindRoutes,
+  block,
+  center,
+  end,
+  location,
+  makeBlock,
+  operation,
+  pitch,
+  stops,
+} from './flight-graph.js'
+
+const $ = id => document.getElementById(id)
+const root = $('flight')
+const canvas = $('flightScene')
+const v = new Vector3()
+const short = text => clean(text).slice(0, 18)
+
+export class Flight {
+  constructor(onLayer) {
+    this.onLayer = onLayer
+    const context = canvas.getContext('webgl2', { alpha: false, antialias: false })
+    this.renderer = context ? new Renderer(canvas, context) : new CanvasRenderer(canvas)
+    this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
+    this.blocks = new Map()
+    this.phase = 0
+    this.zoom = 1
+    this.yaw = 0.49
+    this.labels = []
+    this.play(false)
+    $('playFlight').onclick = () => {
+      if (this.phase >= end) this.seek(0)
+      this.play(!this.running)
+    }
+    $('rewind').onclick = () => this.seek(0)
+    $('backOp').onclick = () => this.seek(stops.findLast(t => t < this.phase - 0.0001) ?? 0)
+    $('nextOp').onclick = () => this.seek(stops.find(t => t > this.phase + 0.0001) ?? end)
+    $('progress').oninput = e => this.seek(Number(e.target.value))
+    canvas.onpointerdown = e => {
+      canvas.setPointerCapture(e.pointerId)
+      this.drag = { x: e.clientX, t: this.phase }
+      this.play(false)
+    }
+    canvas.onpointermove = e => {
+      if (canvas.hasPointerCapture(e.pointerId))
+        this.seek(this.drag.t + (this.drag.x - e.clientX) / (pitch * this.scale * Math.cos(this.yaw)))
+    }
+    canvas.onwheel = e => {
+      e.preventDefault()
+      this.magnify(Math.exp(-e.deltaY * 0.002))
+    }
+    new ResizeObserver(() => (this.dirty = true)).observe(root)
+  }
+  magnify(factor) {
+    this.zoom = factor ? clamp(this.zoom * factor, 0.36, 2.3) : 1
+    this.dirty = true
+  }
+  play(flag) {
+    this.running = flag
+    $('playFlight').textContent = flag ? 'Pause' : this.phase >= end ? 'Replay' : 'Play'
+  }
+  seek(t) {
+    this.phase = clamp(t, 0, end)
+    this.play(false)
+    this.dirty = true
+  }
+  set(pass) {
+    if (pass !== this.pass) {
+      this.pass = pass
+      this.seek(0)
+      this.dirty = true
+    }
+  }
+  tick(dt) {
+    if (!this.pass || root.hidden || (!this.running && !this.dirty)) return
+    if (this.running) {
+      this.phase = Math.min(end, this.phase + (dt * Number($('rate').value)) / 2.5)
+      if (this.phase === end) this.play(false)
+    }
+    const w = root.clientWidth,
+      h = root.clientHeight
+    if (!w || !h) return
+    this.dirty = false
+    const r = this.renderer,
+      c = this.camera,
+      t = this.phase
+    const layer = block(t)
+    if (this.layer !== layer) {
+      this.layer = layer
+      this.onLayer(layer - 1)
+    }
+    if (w !== this.w || h !== this.h) {
+      this.w = w
+      this.h = h
+      r.size(w, h, Math.min(devicePixelRatio, 1.75))
+    }
+    const x = location(t),
+      focus = clamp(x, location(0) + 6, location(end) - 6)
+    const scale = (this.scale = Math.min(w / 22, (h - 60) / 11) * this.zoom)
+    const half = w / scale / 2 / Math.cos(this.yaw)
+    c.left = -w / scale / 2
+    c.right = -c.left
+    c.top = h / scale / 2
+    c.bottom = -c.top
+    c.position.set(focus + 120 * Math.sin(this.yaw), 15, 120 * Math.cos(this.yaw))
+    c.lookAt(focus, 0, 0)
+    c.updateProjectionMatrix()
+    c.updateMatrixWorld()
+    const first = clamp(Math.ceil((focus - half - 17) / pitch) + 1, 0, N + 1)
+    const last = clamp(Math.floor((focus + half + 14) / pitch) + 1, 0, N + 1)
+    if (this.first !== first || this.last !== last) {
+      this.first = first
+      this.last = last
+      const graphs = []
+      for (let i = first; i <= last; i++) {
+        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i))
+        graphs.push(this.blocks.get(i))
+      }
+      r.load(...graphs)
+      for (const [i, g] of this.blocks) {
+        if (i < first - 1 || i > last + 1) {
+          if (r.release) r.release(g)
+          else r.resources.delete(g)
+          this.blocks.delete(i)
+        }
+      }
+      this.graphs = graphs
+    }
+    for (const g of this.graphs) {
+      if (g.frame === this.pass) continue
+      bindRoutes(g, this.pass)
+      r.update(g, this.pass, clamp(g.index, 1, N))
+      g.frame = this.pass
+    }
+    r.draw(c, { phase: t, time: t * 2.5, scale, current: layer, open: 1, playing: true, tracing: true })
+    this.annotate(t, layer)
+  }
+  label(text, x, y, z, color, hot = false) {
+    const p = v.set(x, y, z).project(this.camera)
+    const left = ((p.x + 1) * this.w) / 2,
+      top = ((1 - p.y) * this.h) / 2
+    const margin = 5 + text.length * 3.4
+    if (left < margin || left > this.w - margin || top < 12 || top > this.h - 48) return
+    const i = this.used++
+    if (!this.labels[i]) {
+      this.labels[i] = document.createElement('span')
+      $('flightLabels').append(this.labels[i])
+    }
+    const el = this.labels[i]
+    el.hidden = false
+    if (el.textContent !== text) el.textContent = text
+    el.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%,-50%)'
+    el.style.color = color
+    el.classList.toggle('lit', hot)
+  }
+  annotate(t, l) {
+    const pass = this.pass
+    this.used = 0
+    for (const g of this.graphs) {
+      const i = g.index
+      if (!i) {
+        this.label(short(pass.text) + ' · #' + pass.id, location(0), -0.9, 0, '#65ffed', t < 0.5)
+        this.label('Embedding · row ' + pass.id, location(0.5), 3.1, 0, '#65ffed', t >= 0.5 && t < 1)
+      } else if (i > N) {
+        this.label('LM head', location(N + 1.5), 3.2, 0, '#ffd184')
+        this.label(
+          pass.choices[0][0] < 0 ? 'Prompt' : short(pass.choices[0][1]),
+          location(end),
+          -0.9,
+          0,
+          '#ffd184',
+          t >= end - 0.5,
+        )
+      } else {
+        const x = center(i)
+        this.label('L' + two(i), x - 10.3, 3.4, 0, '#73ffee', i === l)
+        if (this.scale < 20) continue
+        this.label(i % 4 ? 'DeltaNet' : 'Attention', x - 4.15, -3.45, 0, '#8bc8ff')
+        this.label('Router', x + 2.75, 3.05, 0, '#ccb0ff')
+        this.label('Merge', x + 10.3, -3, 0, '#ffce82')
+        if (i === 2) this.label('N-grams', x - 12.13, 3.65, 0, '#85ffcd')
+        const info = pass.layers[i - 1]
+        for (const p of g.plates) {
+          if (p.expert == null || !p.src.endsWith('up_proj')) continue
+          const shared = p.expert === 8
+          const title = shared ? 'Shared ' + pct(info.shared) : 'E' + info.ids[p.expert]
+          this.label(title, p.x, p.y, p.z, shared ? '#ffd183' : '#efd9ff', t >= i + 0.54 && t < i + 0.84)
+        }
+      }
+    }
+    for (let i = this.used; i < this.labels.length; i++) this.labels[i].hidden = true
+    const title = (t >= 1 && t < N + 1 ? 'Layer ' + two(l) + ' / 40 · ' : '') + operation(t)
+    $('operation').textContent = title
+    $('flightToken').textContent = short(pass.text) + ' · #' + pass.id
+    $('progress').value = t
+    $('progress').style.setProperty('--at', (100 * t) / end + '%')
+    const handoff = t >= 1 && t < N + 1 && t - l >= 0.84
+    const stage = t < 0.5 ? -1 : t < 1 ? 0 : t >= N + 1 ? N + 1 : handoff ? l + 1 : l
+    // A 32 × 64 travelling sheet carries the measured vector at each boundary.
+    // Travel moves its coordinates only. Its values never interpolate.
+    const packet = $('packet')
+    packet.hidden = !(stage === 0 || handoff || (t >= N + 1 && t < N + 1.5))
+    if (!packet.hidden) {
+      const u = handoff ? (t - l - 0.84) / 0.16 : stage === 0 ? (t - 0.5) * 2 : (t - N - 1) * 2
+      const spread = stage === 0 ? u * u * (3 - 2 * u) : 1
+      const x = handoff ? center(l) + 10.3 + 4.4 * u : location(t)
+      const y = (1 - spread) * 5 * (0.5 - (pass.id + 0.5) / VOCAB)
+      const pos = v.set(x, y, 0).project(this.camera)
+      const px = ((1 + pos.x) * this.w) / 2,
+        py = ((1 - pos.y) * this.h) / 2
+      const size = this.scale * (0.04 + 0.96 * spread)
+      packet.style.transform =
+        'translate(' +
+        px +
+        'px,' +
+        py +
+        'px) skewY(-13deg) scale(' +
+        size * 0.009 +
+        ',' +
+        size * 0.017 +
+        ') translate(-50%,-50%)'
+      packet.style.opacity = Math.min(1, 8 * u, 8 * (1 - u))
+    }
+    if (stage !== this.stage || pass !== this.plotted) {
+      this.plotted = pass
+      this.stage = stage
+      const plot = $('vectorPlot'),
+        ctx = plot.getContext('2d')
+      ctx.clearRect(0, 0, 2048, 72)
+      plot.hidden = stage < 0
+      $('vectorSource').textContent =
+        stage < 0
+          ? '1 token ID'
+          : (stage === 0
+              ? 'Embedding'
+              : stage === N + 1
+                ? 'LM head input'
+                : 'L' + two(stage) + ' attention input') + ' · 2,048 values'
+      if (stage < 0) return
+      const pixels = packet.getContext('2d')
+      pixels.clearRect(0, 0, 128, 256)
+      const values = pass.vector(stage)
+      const rms = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length) || 1
+      for (let j = 0; j < values.length; j++) {
+        ctx.fillStyle = values[j] < 0 ? '#b399ff' : '#61ffdf'
+        pixels.fillStyle = ctx.fillStyle
+        pixels.globalAlpha = 0.23 + 0.77 * Math.min(1, Math.abs(values[j]) / rms)
+        pixels.fillRect((j % 32) * 4, (63 - Math.floor(j / 32)) * 4, 3, 3)
+        ctx.fillRect(j, 36, 1, -clamp((values[j] / rms) * 14, -36, 36))
+      }
+    }
+  }
+}

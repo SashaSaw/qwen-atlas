@@ -16,7 +16,8 @@
     "test:live": "node tests/live.mjs",
     "test:dev": "node tests/dev.mjs",
     "format": "prettier --write src tests scripts/*.mjs",
-    "format:check": "prettier --check src tests scripts/*.mjs"
+    "format:check": "prettier --check src tests scripts/*.mjs",
+    "showcase": ".venv/bin/python showcase/server.py"
   },
   "engines": {
     "node": ">=20.19"

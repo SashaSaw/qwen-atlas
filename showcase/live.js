@@ -1,0 +1,465 @@
+import { frameAt, paintActivity, recordSpeed } from './activity.js'
+import { monitorMemory, RunMetrics } from './metrics.js'
+import { mountScene } from './scene.js'
+const $ = id => document.getElementById(id)
+const sessionKey = document.querySelector('meta[name=atlas]').content
+monitorMemory(sessionKey)
+const names = ['Engineer', 'Scientist', 'Designer', 'Strategist', 'Lead']
+const colors = ['#54e4cf', '#86adff', '#c9a0ff', '#ffc378', '#ff99bf']
+const fmt = n => n.toLocaleString('en-US')
+const percent = n => (n * 100).toFixed(2) + '%'
+const map = $('map'),
+  ctx = map.getContext('2d')
+const inventory = await fetch('/manifest.json').then(r => r.json())
+const expertSize = inventory.counts.expert / 10240
+const fixed = inventory.counts.fixed
+const perToken = fixed + 320 * expertSize + 2048 + 16 * 128
+let agents,
+  selected,
+  following,
+  grid = false,
+  flying = false,
+  running = false,
+  trace,
+  seen,
+  tokens,
+  lookups,
+  pending = false,
+  gridRowHeight = 0
+let layer = 19,
+  replayTimer
+for (let i = 1; i <= 40; i++) $('layer').add(new Option(i, i - 1))
+$('layer').value = layer
+
+function addAgent(i) {
+  const card = document.createElement('button')
+  card.className = 'card'
+  card.style.setProperty('--tone', colors[i])
+  card.innerHTML =
+    '<div class="cardtop"><strong>' +
+    names[i] +
+    '</strong><span class="right state">Waiting</span><span class="rate">— tok/s</span></div><div class="answer">No output yet</div>'
+  const strip = document.createElement('div')
+  strip.className = 'strip'
+  for (let j = 0; j < 8; j++) strip.append(document.createElement('i'))
+  card.append(strip)
+  card.onclick = () => {
+    const sameBatch = (selected === 4) === (i === 4)
+    selected = i
+    if (!following && !sameBatch) {
+      stopReplay()
+      $('cursor').max = Math.max(0, agents[i].frames.length - 1)
+      $('cursor').value = 0
+    }
+    schedule()
+  }
+  $('cards').append(card)
+  agents[i] = { card, frames: [], length: 0, generated: 0 }
+}
+function stopReplay() {
+  clearInterval(replayTimer)
+  replayTimer = null
+  $('replay').textContent = 'Replay'
+}
+function reset() {
+  stopReplay()
+  $('cards').replaceChildren()
+  agents = []
+  selected = 0
+  following = true
+  trace = []
+  seen = new Set()
+  tokens = new Set()
+  lookups = new Set()
+  for (let i = 0; i < Number($('agents').value); i++) addAgent(i)
+  metrics = new RunMetrics()
+  $('outputTotal').textContent = '0'
+  $('longest').hidden = true
+  $('speedLabel').textContent = 'Output tok/s'
+  $('speedLabel').parentElement.title = 'Combined output in the preceding second of the current phase'
+  $('rows').textContent = '0'
+  $('speed').textContent = '—'
+  $('coverage').textContent = '0 / 10,240'
+  $('unique').textContent = '—'
+  $('save').disabled = true
+  schedule()
+}
+function decode(routes, record = true) {
+  const data = Uint8Array.from(atob(routes), c => c.charCodeAt(0))
+  const ids = new Int32Array(data.buffer),
+    weights = new Float32Array(data.buffer)
+  return Array.from({ length: 40 }, (_, l) => {
+    const base = l * 17
+    const pairs = Array.from({ length: 8 }, (_, j) => {
+      const id = ids[base + j]
+      if (record) seen.add(l * 256 + id)
+      return { id, w: weights[base + 8 + j] }
+    })
+    return { pairs, gate: weights[base + 16] }
+  })
+}
+let offset, metrics, processed
+function receive(e) {
+  if (e.error) throw Error(e.error)
+  const { vectors, ...entry } = e
+  trace.push(entry)
+  if (e.complete) {
+    $('speedLabel').textContent = 'Peak output tok/s'
+    $('speedLabel').parentElement.title = 'Highest token count in a one-second window across both phases'
+    $('speed').textContent = fmt(metrics.peak)
+    $('longest').hidden = false
+    $('maxOutput').textContent = fmt(metrics.longest)
+    return
+  }
+  if (e.phase) {
+    offset = e.phase === 'team' ? 0 : 4
+    metrics.beginPhase()
+    if (offset) {
+      addAgent(4)
+      if (following) selected = 4
+    }
+    e.lengths.forEach((n, i) => {
+      agents[offset + i].length = n
+      agents[offset + i].card.title = e.prompts[i]
+    })
+    $('status').textContent = offset ? 'Lead synthesis' : 'Team running'
+    $('speed').textContent = '—'
+    schedule()
+    return
+  }
+  const i = offset + e.agent,
+    a = agents[i]
+  const layers = decode(e.routes)
+  tokens.add(e.token)
+  e.lookups.forEach((v, h) => lookups.add(h + ':' + v))
+  const produced = recordSpeed(a, e)
+  a.frames.push({ ...entry, count: a.generated, rate: a.rate, layers, vectors: decodeVectors(vectors) })
+  if (produced) {
+    $('speed').textContent = fmt(metrics.output(e.elapsed, a.generated))
+    $('outputTotal').textContent = fmt(metrics.total)
+  }
+  $('rows').textContent = fmt(++processed)
+  $('coverage').textContent = fmt(seen.size) + ' / 10,240'
+  const total = fixed + seen.size * expertSize + tokens.size * 2048 + lookups.size * 128
+  $('unique').textContent = (total / 1e9).toFixed(3) + 'B'
+  $('unique').title = fmt(total) + ' logical weights across all agents so far'
+  schedule()
+}
+function schedule() {
+  if (!pending) {
+    pending = true
+    requestAnimationFrame(render)
+  }
+}
+function render() {
+  pending = false
+  const agent = agents[selected],
+    frames = agent.frames,
+    n = frames.length
+  $('cursor').max = Math.max(n - 1, 0)
+  if (following) $('cursor').value = n - 1
+  const j = Number($('cursor').value),
+    f = frames[j]
+  agents.forEach((a, i) => {
+    a.card.classList.toggle('active', selected === i)
+    const strip = a.card.lastElementChild
+    const recent = frameAt(a.frames, i, selected, j, following)
+    paintActivity(a, recent, !following)
+    strip.hidden = !recent
+    if (!recent) return
+    strip.title = (following ? 'Latest' : 'Replay') + ' input · layer ' + (layer + 1) + ' · IDs 0–255'
+    recent.layers[layer].pairs.forEach(({ id, w }, k) => {
+      const dot = strip.children[k]
+      dot.style.left = (id / 256) * 100 + '%'
+      dot.style.opacity = Math.min(1, 0.35 + w * 4)
+      dot.title = 'Expert ' + id + ' · ' + percent(w)
+    })
+  })
+  $('cursor').style.setProperty('--progress', percent(j / Math.max(1, n - 1)))
+  $('position').textContent = (n ? j + 1 : 0) + ' / ' + n
+  $('follow').textContent = following ? 'Pause' : 'Latest'
+  $('replay').disabled = !n
+  $('replay').hidden = flying
+  $('follow').hidden = flying
+  $('stripLabel').textContent =
+    (following ? 'Latest' : 'Replay') + ' routes · Layer ' + (layer + 1) + ' · Experts 0–255'
+  $('subject').textContent = f ? names[selected] : 'Preview'
+  $('subject').style.color = colors[selected]
+  $('stage').textContent = f
+    ? (j < agent.length ? 'Prompt' : 'Decode') + ' · 320 selections'
+    : 'The quick brown fox · warm-up'
+  const inspected = f || (flying ? preview : null)
+  $('token').textContent = inspected
+    ? JSON.stringify(inspected.text) +
+      ' #' +
+      inspected.token +
+      (inspected.predicted >= 0 ? ' → #' + inspected.predicted : '')
+    : 'Waiting for input'
+  $('token').title = $('token').textContent
+  $('routes').replaceChildren()
+  $('shared').textContent = f || flying ? 'Shared gate ' + percent((f || preview).layers[layer].gate) : ''
+  updateIndices(inspected)
+  $('counts').textContent = inspected
+    ? fmt(perToken) + ' logical parameters per input · Inspect tensors'
+    : 'Parameter accounting'
+  $('info').textContent = inspected
+    ? 'Model layer ' +
+      layer +
+      ' (zero-based) · model.layers.' +
+      layer +
+      '.mlp.switch_mlp.{gate_proj,up_proj,down_proj}.weight, sliced on axis 0 at the expert IDs above. Each selects ' +
+      fmt(expertSize) +
+      ' weights. Includes ' +
+      fmt(fixed) +
+      ' fixed text weights, one embedding row and 16 n-gram rows. Counts describe logical tensor selection, not physical reads or influence. Team totals include all live agents even when paused.'
+    : ''
+  $('lookups').textContent = inspected
+    ? 'Input row ' + inspected.token + ' · N-gram rows by head (0–15) · ' + inspected.lookups.join(', ')
+    : ''
+  if (f || flying)
+    for (const { id, w } of [...(f || preview).layers[layer].pairs].sort((a, b) => b.w - a.w)) {
+      const el = document.createElement('div')
+      el.className = 'route'
+      el.innerHTML = 'E' + id + '<span>' + percent(w) + '</span><div></div>'
+      el.lastChild.style.width = percent(w)
+      el.lastChild.style.background = colors[selected]
+      $('routes').append(el)
+    }
+  if (grid) drawGrid(f || preview)
+  else drawScene(f || preview, layer, !!replayTimer || (running && following && !!f && !f.done))
+}
+
+function updateIndices(frame) {
+  $('indices').hidden = !frame
+  if (!frame) return
+  const ids = frame.layers[layer].pairs.map(p => p.id)
+  const select = $('expertId')
+  if (select.dataset.ids !== ids.join(',')) {
+    const old = select.value
+    select.replaceChildren(...ids.map(id => new Option('E' + id, id)), new Option('Shared', 'shared'))
+    select.dataset.ids = ids.join(',')
+    if (old === 'shared' || ids.includes(Number(old))) select.value = old
+  }
+  showIndices()
+}
+function showIndices() {
+  const fields = [$('inputIdx'), $('hiddenIdx'), $('outputIdx')]
+  if (fields.some(el => !el.value || !el.validity.valid)) {
+    $('weightPath').textContent = 'Use indices 0–2047 for input and output and 0–511 for hidden.'
+    return
+  }
+  const [i, h, o] = fields.map(el => el.valueAsNumber)
+  const expert = $('expertId').value
+  const prefix = expert === 'shared' ? 'shared_expert' : 'switch_mlp'
+  const slice = expert === 'shared' ? '' : expert + ', '
+  $('weightPath').textContent =
+    'model.layers.' +
+    layer +
+    '.mlp.' +
+    prefix +
+    '  ·  gate_proj.weight[' +
+    slice +
+    h +
+    ', ' +
+    i +
+    '] and up_proj.weight[' +
+    slice +
+    h +
+    ', ' +
+    i +
+    '] → SwiGLU → down_proj.weight[' +
+    slice +
+    o +
+    ', ' +
+    h +
+    ']'
+}
+$('indices').oninput = showIndices
+function decodeVectors(encoded) {
+  const bytes = Uint8Array.fromBase64
+    ? Uint8Array.fromBase64(encoded)
+    : Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+  return new Uint16Array(bytes.buffer, bytes.byteOffset, 42 * 2048)
+}
+const preview = await fetch('/preview.json').then(r => r.json())
+preview.layers = decode(preview.routes, false)
+preview.vectors = decodeVectors(preview.vectors)
+const drawScene = mountScene(
+  (mode, l) => {
+    if (flying && mode !== 'flight' && !agents?.[selected]?.frames.length) following = true
+    flying = mode === 'flight'
+    if (flying) {
+      stopReplay()
+      following = false
+    }
+    grid = mode === 'grid'
+    if (l != null) {
+      layer = l
+      $('layer').value = l
+    }
+    schedule()
+  },
+  l => {
+    layer = l
+    $('layer').value = l
+    schedule()
+  },
+)
+function drawGrid(frame) {
+  const W = map.clientWidth,
+    H = map.clientHeight,
+    dpr = Math.min(devicePixelRatio, 2)
+  map.width = W * dpr
+  map.height = H * dpr
+  ctx.scale(dpr, dpr)
+  ctx.font = '11px Plex, monospace'
+  const tone = colors[selected],
+    dx = (W - 50) / 256,
+    h = (gridRowHeight = (H - 24) / 40)
+  for (let l = 0; l < 40; l++) {
+    const y = 12 + l * h
+    ctx.fillStyle = l === layer ? tone + '36' : '#172740'
+    ctx.fillRect(34, y, dx * 256, h - 0.6)
+    for (const { id, w } of frame.layers[l].pairs) {
+      ctx.fillStyle = tone
+      ctx.globalAlpha = Math.min(1, 0.38 + 3 * w)
+      ctx.fillRect(34 + id * dx, y, Math.max(1, dx - 0.25), h - 0.5)
+    }
+    ctx.globalAlpha = 1
+    if (l === layer || !l || (l + 1) % 5 === 0) {
+      ctx.fillStyle = l === layer ? tone : '#96abc8'
+      ctx.fillText(l + 1, 7, y + h / 2 + 3)
+    }
+  }
+}
+map.onclick = e => {
+  layer = Math.max(0, Math.min(39, Math.floor((e.offsetY - 12) / gridRowHeight)))
+  $('layer').value = layer
+  schedule()
+}
+$('layer').onchange = e => {
+  layer = Number(e.target.value)
+  if (flying) drawScene.seekLayer(layer)
+  schedule()
+}
+$('cursor').oninput = () => {
+  stopReplay()
+  following = false
+  schedule()
+}
+$('prev').onclick = () => {
+  stopReplay()
+  following = false
+  $('cursor').stepDown()
+  schedule()
+}
+$('next').onclick = () => {
+  stopReplay()
+  following = false
+  $('cursor').stepUp()
+  schedule()
+}
+$('follow').onclick = () => {
+  stopReplay()
+  following = !following
+  schedule()
+}
+$('replay').onclick = () => {
+  if (replayTimer) {
+    stopReplay()
+    schedule()
+    return
+  }
+  if (!agents[selected].frames.length) return
+  if (selected === 4) selected = 0
+  following = false
+  $('cursor').value = 0
+  $('replay').textContent = 'Stop'
+  schedule()
+  replayTimer = setInterval(() => {
+    const next = Number($('cursor').value) + 1
+    if (next >= agents[selected].frames.length) {
+      // Shorter answers finish early. Keep the replay moving with a
+      // remaining speaker, then show the lead's separate synthesis.
+      const peer = selected === 4 ? -1 : agents.findIndex((a, i) => i < 4 && a.frames.length > next)
+      if (peer >= 0) selected = peer
+      else if (selected !== 4 && agents[4]?.frames.length) {
+        selected = 4
+        $('cursor').value = 0
+        schedule()
+        return
+      } else {
+        stopReplay()
+        schedule()
+        return
+      }
+    }
+    $('cursor').max = agents[selected].frames.length - 1
+    $('cursor').value = next
+    schedule()
+  }, 120)
+}
+$('save').onclick = () => {
+  const a = document.createElement('a')
+  a.download = 'atlas-' + Date.now() + '.ndjson'
+  a.href = URL.createObjectURL(new Blob([trace.map(e => JSON.stringify(e)).join('\n') + '\n']))
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+document.querySelector('form').onsubmit = async event => {
+  event.preventDefault()
+  if (running) return
+  if (flying) document.querySelector('[data-view=model]').click()
+  running = true
+  processed = 0
+  reset()
+  $('error').textContent = ''
+  $('status').textContent = 'Starting'
+  const controls = document.querySelectorAll('form input,form button,form select')
+  controls.forEach(el => (el.disabled = true))
+  try {
+    const response = await fetch('/run', {
+      method: 'POST',
+      headers: {
+        'X-Atlas-Session': sessionKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        brief: $('brief').value,
+        agents: $('agents').value,
+        limit: $('limit').value,
+        synthesize: $('lead').checked,
+      }),
+    })
+    if (!response.ok)
+      throw Error(
+        response.status === 409
+          ? 'A team is already running. Wait for it to finish.'
+          : 'Reload Atlas and try again.',
+      )
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buffer = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      const lines = (buffer + value).split('\n')
+      buffer = lines.pop()
+      for (const line of lines) receive(JSON.parse(line))
+    }
+    if (!trace.at(-1)?.complete) throw Error('Stream ended early.')
+    $('status').textContent = 'Complete'
+  } catch (err) {
+    $('error').textContent = err.message
+    $('status').textContent = 'Stopped'
+  } finally {
+    running = false
+    schedule()
+    controls.forEach(el => (el.disabled = false))
+    $('save').disabled = !processed
+  }
+}
+new ResizeObserver(schedule).observe(map)
+reset()
+if (location.hash === '#flight') $('flightTab').click()
+$('start').disabled = false
+$('status').textContent = 'Ready'

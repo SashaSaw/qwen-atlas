@@ -8,8 +8,8 @@ export class CanvasRenderer {
     this.canvas = canvas
     this.resources = new Map()
   }
-  load(model, detail) {
-    this.graphs = [model, detail].filter(Boolean)
+  load(...graphs) {
+    this.graphs = graphs.filter(Boolean)
     this.plates = this.graphs.flatMap(graph => {
       if (this.resources.has(graph)) return this.resources.get(graph)
       const plates = graph.plates.map(p => {
@@ -93,7 +93,8 @@ export class CanvasRenderer {
         const [x1c, y1c] = point(b),
           [x2c, y2c] = point(c)
         g.strokeStyle = wire.phase < 0.5 ? wire.from : wire.to
-        g.globalAlpha = Math.min(1, wire.alpha * gain * 1.3)
+        const active = state.phase >= wire.t0 && state.phase <= wire.t1
+        g.globalAlpha = Math.min(1, wire.alpha * gain * (state.tracing ? (active ? 3 : 0.45) : 1.3))
         g.beginPath()
         g.moveTo(x, y)
         g.bezierCurveTo(x1c, y1c, x2c, y2c, x2, y2)
@@ -148,8 +149,16 @@ export class CanvasRenderer {
       for (const d of graph.dots) dot(d.pose.p, d.color, d.radius / 2, d.intensity * 0.7 * d.pose.gain)
       for (const wire of graph.cables) {
         if (!wire.spark) continue
-        const t = (wire.phase + state.time * wire.speed) % 1
-        dot(curve(wire.pose, t), t < 0.5 ? wire.from : wire.to, 1.25, 0.82 * Math.min(1, wire.pose.gain))
+        const t = state.tracing
+          ? (state.phase - wire.t0) / (wire.t1 - wire.t0)
+          : (wire.phase + state.time * wire.speed) % 1
+        if (!(t >= 0 && t <= 1)) continue
+        dot(
+          curve(wire.pose, t),
+          t < 0.5 ? wire.from : wire.to,
+          state.tracing ? 3 : 1.25,
+          0.82 * Math.min(1, wire.pose.gain),
+        )
       }
     }
     g.setTransform(1, 0, 0, 1, 0, 0)

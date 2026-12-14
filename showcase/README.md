@@ -1,0 +1,50 @@
+# Local multi-agent showcase
+
+From the Atlas root, run `npm run showcase`. Open [the dashboard](http://127.0.0.1:4174) when the terminal says Atlas is ready. Stop with Ctrl+C to free GPU memory.
+
+## Requirements
+
+- Node.js 20.19 or later and the Atlas dependencies installed with `npm ci`. The server uses esbuild to bundle the original Three.js scene, shaders and fonts on startup.
+- Apple Silicon, Xcode command line tools and a built [inferd](https://github.com/Incept5-AI/inferd) Metal tree at `../inferd/backends/metal` with `build/core.metallib`. Tested against commit `a3c1913` on a 48 GB Mac. Set `INFERD_METAL` to override the directory. The adapter depends on this version's internal model API.
+- The MLX Qwen4-35B-A3B-4bit checkpoint at `~/models/Qwen4-35B-A3B-4bit` prepared for inferd, including its PLE multipliers. Set `ATLAS_MODEL` to override the path. Leave space for the model in memory. The runner maps the n-gram table from disk.
+- The Python environment from the [Atlas recorder instructions](../README.md), including tokenizers. Set `ATLAS_PORT` to change the port.
+
+## Show the team
+
+1. Keep the four agents and press **Run team**. Engineer, Scientist, Designer and Strategist take independent roles on the same brief. The four sequences share one Metal model and advance together. The optional Lead then reads a budget of 320–1,024 tokens of notes divided equally among the agents. **Max tokens** accepts any whole number from 1 through 2,048 per agent, including the Lead. The default is 128. Above 128 the prompts drop their 60-word constraint. Generation can still stop early.
+2. Click a card to follow its inputs. Each card shows the average output tokens per second since its first generated token. The rate appears after the second output token. Prompt and stop tokens are excluded. The strip shows the eight experts at the selected layer. Scroll inside a card to read earlier output.
+3. Drag to orbit, Shift-drag to pan and zoom in on a sheet to open it. Click **Layer view** to expand the selected layer, then hover over an expert for its rank and weight. Press Esc to fold the layer back into the model. **Expert grid** shows a row per layer with experts 0–255 left to right. The shared gate is an independent sigmoid.
+4. **Pause** freezes the inspector and agent cards while inference continues. **Replay** advances all team cards together by inference step, then plays the Lead. Each card highlights the newest text and shows the recorded speed and routes at that step. Drag the timeline, step, replay, or select **Latest**. Input IDs appear before the arrow. A prediction appears after the arrow when sampling begins. The last prediction has no new routes until fed back into the model.
+5. **Save trace** downloads the session as NDJSON including prompts and model text. Save before starting another team or refreshing. The dashboard replays in memory only. The manifest is available under the parameter count.
+
+## Follow one token in slow motion
+
+Open [Token flight](http://127.0.0.1:4174/#flight) and press **Play** to try the warm-up token. For a team run, choose an agent, use the bottom timeline to select an input, then choose **Token flight**. The selected input stays fixed while the team continues. Changing the input rewinds its flight. Return to Model view and press **Latest** to follow live generation.
+
+- The camera follows one continuous path through all 40 expanded blocks. Only nearby geometry is kept on the GPU. Drag the scene or use the upper scrubber to travel. Zoom with the wheel or the camera buttons.
+- Set 0.1× to 8× speed. At 1× the display budgets 2.5 seconds per block and 105 seconds per input. Pause and use the step buttons to inspect individual operations. Select a layer number to jump directly to its experts.
+- One path goes to the input token's embedding row. The travelling grid shows all 2,048 measured values at the embedding and layer boundaries. Cyan and violet distinguish positive and negative values. The label above the plot identifies the captured vector. Intermediate motion illustrates the data flow between snapshots.
+- The router shows the actual eight selected expert cells, their IDs and a separate shared branch. The percentages below the model use the selected input. Agent cards show the token text and expert routes from the selected step. The final outgoing pulse identifies the greedy prediction, available from the last prompt input onward.
+- Expand **Inspect tensors** and choose an expert and zero-based input, hidden and output indices. The resulting gate, up and down indices identify one path in the unpacked checkpoint. Each hidden unit combines all inputs and each output combines all hidden units. The wires in the scene group these connections. They do not measure individual weight influence.
+
+Use `node tests/flight.mjs` with the server running to check playback, operation stepping, expert labels and tensor selection.
+
+## Reading the 3D scene
+
+Before the first team run the viewer shows the final input of a local warm-up on “The quick brown fox”. It is excluded from team statistics. The live scene uses the offline viewer’s renderer, shaders, camera and sheet expansion. The embedding, each decoder sheet and the output head show 2,048 measured BF16 values each. The forty decoder textures are the attention inputs. The output texture is the input to the language model head. The pulse is an animation, independent of kernel timings.
+
+The expanded view illustrates the architecture. Projection and memory sheets reuse their parent layer’s attention input as a texture. The router highlights selected IDs and each expert group fills proportionally to its routing weight or shared gate. Individual operation outputs and attention maps are not captured.
+
+## Scope and validation
+
+This local server runs one team at a time. Closing the tab drains the current batch. It uses inferd directly through a dedicated Objective-C++ executable, separate from the OpenAI-compatible server. It cannot tap other applications. Each role is a prompted generation without tools. Greedy generation, one input per active slot per step, 4,096 tokens per slot including the prompt. No speculative or cached prompt rows. The header counts all generated output tokens across both phases, excluding prompt and stop tokens. Output tok/s counts the last second of generation in the current phase. On completion, Peak output tok/s shows the busiest one-second window from either phase. Max output tokens shows the actual longest answer by any one agent.
+
+The unified memory gauge updates every second, including during replay. It estimates Mac usage from wired, anonymous and compressed pages less purgeable pages, so it can differ from Activity Monitor. The separate inferd figure is the runner process’s physical footprint. Hover for Metal allocations. These overlap and should not be added together. Browser replay history is separate from the runner. Long generations can retain over 1 GiB in the browser.
+
+Header assets come from [Qwen](https://qwen.ai/) and [inferd](https://inferd.incept5.ai/) and are served locally.
+
+The build generates a private header in `.cache/showcase` that redirects the three routing scratch buffers to separate per-layer offsets. It uses inferd’s existing GPU copy kernel for 42 vector snapshots and reads the results after the normal step wait. The HTTP stream includes `vectors` as base64 little-endian BF16 in stage order. Each input adds 172,032 raw bytes in memory for replay. Save trace omits these display vectors to keep routing exports small. No changes to inferd's checkout or kernels. The Python bridge checks the routes and streams NDJSON over a loopback POST. For each input, base64-decode `routes` into 40 contiguous little-endian records of 68 bytes each. Each is eight int32 expert IDs, eight float32 weights in corresponding order and one float32 shared gate. Layers and n-gram heads in the data are zero-based. Display layer numbers start at 1. Agent IDs are relative to the phase.
+
+Counts use the checkpoint's unpacked tensor shapes. Each forward row includes all fixed text weights, 320 expert slices, one input embedding row and 16 n-gram rows. The team counter deduplicates these by layer/expert, token ID and head/row across both phases. Counts exclude vision, quantization metadata and caches. They describe logical parameter selection. No memory bus or causal contribution measurements are made.
+
+With the server idle on port 4174, run `node tests/showcase-scene.mjs` for WebGL, layer expansion and mobile layout, then `node tests/showcase.mjs` after installing Playwright Chromium. This performs real generation, checks the exported routes for every row, exercises navigation and saves a preview in `artifacts/showcase.png`.

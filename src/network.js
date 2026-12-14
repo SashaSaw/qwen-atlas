@@ -337,6 +337,7 @@ export function titleFor(id, pass, layer) {
 
 export function surfaceData(p, pass, layer) {
   const info = pass.layers[(p.layer ?? layer) - 1]
+  if (pass.surface) return pass.surface(p, info, layer)
   if (p.expert != null) {
     const samples = expertSamples(info, p.expert)
     return p.src.endsWith('down_proj') ? samples.down : p.src.endsWith('up_proj') ? samples.up : samples.gate

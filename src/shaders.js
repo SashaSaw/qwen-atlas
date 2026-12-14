@@ -64,11 +64,15 @@ export const plateFragment = /* glsl */ `
 export const wireVertex = /* glsl */ `
   attribute vec4 color;
   attribute float moment;
-  uniform float phase, playing, density;
+  uniform float phase, playing, density, tracing;
   varying vec4 vColor;
   void main() {
     float current = playing * exp(-pow(abs(moment - phase)*23., 2.));
     vColor = vec4(color.rgb + .18 * current, color.a * density * (1. + current * 1.75));
+    if (tracing > .5) {
+      float trail = exp(-pow(abs(moment-phase+.024)*22.,2.));
+      vColor = vec4(color.rgb+.38*current, color.a*density*(.47+trail*4.5));
+    }
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
   }
 `
@@ -83,7 +87,7 @@ export const dotVertex = /* glsl */ `
   attribute vec3 finish;
   attribute vec4 motion;
   attribute vec2 rangeT;
-  uniform float time, phase, playing, pScale;
+  uniform float time, phase, playing, pScale, tracing;
   varying vec4 vColor;
   varying float isHalo;
   void main() {
@@ -93,6 +97,12 @@ export const dotVertex = /* glsl */ `
     float size = motion.x;
     if (motion.y > 0.) {
       float t = fract(motion.z + time * motion.y);
+      if (tracing > .5) {
+        t = (phase-rangeT.x)/max(.00001,rangeT.y-rangeT.x);
+        if (t < 0. || t > 1.) {gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+        power *= 1.25;
+        size *= 1.65;
+      }
       float u = 1. - t;
       p = u*u*u*position + 3.*u*u*t*control1 + 3.*t*t*u*control2 + t*t*t*end;
       float m = mix(rangeT.x, rangeT.y, t);

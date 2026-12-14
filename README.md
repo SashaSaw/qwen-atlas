@@ -6,6 +6,10 @@ Explore [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) one token at 
 
 ![The token fox passes through a turquoise input, forty blue and violet decoder sheets and a gold output head. The leading prediction is jumps.](docs/preview.png)
 
+## Run a team live on Apple Silicon
+
+With the local inferd Metal backend and MLX checkpoint installed, run `npm run showcase` and open [Live routing](http://127.0.0.1:4174). Follow up to four parallel agents and a lead, inspect every token’s expert choices and save the trace. Use [Token flight](http://127.0.0.1:4174/#flight) to replay one input through all 40 expanded layers at 0.1× to 8× speed. See the [showcase guide](showcase/README.md) for setup and measurement details.
+
 ## Open a layer in place
 
 Hover over any decoder sheet, or touch and hold it. The [label](docs/hover.png) points to that sheet. It shows its weight count, describes what it does and gives the leading expert’s share of the routed mix for the current token.

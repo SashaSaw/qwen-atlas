@@ -188,6 +188,10 @@ export function explain(id, pass, layer, example) {
     else if (n === 2)
       body =
         'Looks up pairs and triples of recent tokens, then adds those short phrase patterns to the running memory.'
+    else if (!info.memory)
+      body = sparse(n)
+        ? 'This layer reads earlier tokens with attention. The sheet shows its measured input vector.'
+        : 'This layer updates the running memory. The sheet shows its measured input vector.'
     else if (sparse(n)) {
       const seen = pass.index + 1
       const head = info.memory.subarray(0, seen)
@@ -238,10 +242,15 @@ export function explain(id, pass, layer, example) {
       `The text is split into small pieces. This piece, ${token}, has its own number in the vocabulary.`,
       'Token ID ' + num(pass.id),
     ],
-    next: [
-      `The model gives ${token} a possible continuation. The highest score belongs to “${nameOf(pass.choices[0][1])}”.`,
-      'Probability · ' + pct(pass.choices[0][2]),
-    ],
+    next:
+      pass.choices[0][2] == null
+        ? pass.choices[0][0] < 0
+          ? ['The model is reading the prompt. Prediction begins at the last prompt token.', 'Prompt input']
+          : ['Greedy prediction for the current input.', 'Token ID ' + num(pass.choices[0][0])]
+        : [
+            `The model gives ${token} a possible continuation. The highest score belongs to “${nameOf(pass.choices[0][1])}”.`,
+            'Probability · ' + pct(pass.choices[0][2]),
+          ],
     embed: [
       'Finds the row for this token and turns it into a list of numbers. These are the starting values for the four streams.',
       '1 token ID → 2,048 numbers',

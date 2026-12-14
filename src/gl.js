@@ -198,6 +198,7 @@ export class Renderer {
       time: uniform(0),
       phase: uniform(0),
       playing: uniform(0),
+      tracing: uniform(0),
       density: uniform(1),
       pScale: uniform(1),
     }
@@ -223,22 +224,24 @@ export class Renderer {
     this.screen.frustumCulled = false
     this.postScene.add(this.screen)
   }
-  clear() {
-    for (const group of this.resources.values()) {
-      for (const obj of [...group.meshes, group.wires, group.lights]) {
-        obj.geometry.dispose()
-        for (const m of [].concat(obj.material)) m.dispose()
-      }
-      group.plates.forEach(p => p.texture.dispose())
+  release(graph) {
+    const group = this.resources.get(graph)
+    for (const obj of [...group.meshes, group.wires, group.lights]) {
+      obj.geometry.dispose()
+      for (const m of [].concat(obj.material)) m.dispose()
     }
-    this.resources.clear()
+    group.plates.forEach(p => p.texture.dispose())
+    this.resources.delete(graph)
+  }
+  clear() {
+    for (const graph of this.resources.keys()) this.release(graph)
     this.scene.clear()
   }
-  load(graph, detail) {
+  load(...graphs) {
     this.scene.clear()
     this.groups = []
     this.meshes = []
-    for (const item of [graph, detail]) {
+    for (const item of graphs) {
       if (!item) continue
       if (!this.resources.has(item)) {
         const plates = item.plates.map(p => makePlate(p, this.shared.time))
@@ -287,6 +290,7 @@ export class Renderer {
     this.shared.time.value = state.time
     this.shared.phase.value = state.phase
     this.shared.playing.value = state.playing ? 1 : 0
+    this.shared.tracing.value = state.tracing ? 1 : 0
     this.shared.pScale.value = this.dpr * clamp(state.scale / 47, 0.4, 2.3)
     this.shared.density.value = clamp((state.scale * this.dpr) / 46, 0.32, 1.35)
     for (const group of this.groups) {

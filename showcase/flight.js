@@ -24,12 +24,14 @@ const deviation = values =>
 const short = text => clean(text).slice(0, 18)
 
 export class Flight {
-  constructor(onLayer) {
+  constructor(onLayer, advance) {
+    this.advance = advance
+    this.panY = 0
     this.onLayer = onLayer
 
     const context = canvas.getContext('webgl2', { alpha: false, antialias: false })
     this.renderer = context ? new Renderer(canvas, context) : new CanvasRenderer(canvas)
-    this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 500)
+    this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 2400)
     this.blocks = new Map()
     this.phase = 0
     this.zoom = 1
@@ -53,23 +55,59 @@ export class Flight {
     $('nextOp').onclick = () => this.seek(stops.find(t => t > this.phase + 0.0001) ?? end)
     $('progress').oninput = e => this.seek(Number(e.target.value))
     canvas.onpointerdown = e => {
+      if (!this.scale || !e.isPrimary) return
       canvas.setPointerCapture(e.pointerId)
-      this.drag = { x: e.clientX, t: this.phase }
-      this.play(false)
+      this.drag = { x: e.clientX, y: e.clientY, focus: this.focus, pan: this.panY }
     }
     canvas.onpointermove = e => {
-      if (canvas.hasPointerCapture(e.pointerId))
-        this.seek(this.drag.t + (this.drag.x - e.clientX) / (pitch * this.scale * Math.cos(this.yaw)))
+      if (!canvas.hasPointerCapture(e.pointerId) || !this.drag) return
+      this.panX = clamp(
+        this.drag.focus + (this.drag.x - e.clientX) / this.horizontal,
+        location(0),
+        location(end),
+      )
+      this.panY = clamp(
+        this.drag.pan + (e.clientY - this.drag.y) / this.vertical,
+        (-this.h * 0.4) / this.vertical,
+        (this.h * 0.4) / this.vertical,
+      )
+      this.dirty = true
     }
     canvas.onwheel = e => {
       e.preventDefault()
-      this.magnify(Math.exp(-e.deltaY * 0.002))
+      this.magnify(Math.exp(-e.deltaY * 0.002), e.offsetX)
     }
     new ResizeObserver(() => (this.dirty = true)).observe(root)
   }
-  magnify(factor) {
-    this.zoom = factor ? clamp(this.zoom * factor, 0.36, 2.3) : 1
+  fit() {
+    this.zoom = 0
+    this.panX = null
+    this.panY = 0
     this.dirty = true
+  }
+  magnify(factor, pointer) {
+    if (!factor) {
+      this.zoom = 1
+      this.panX = null
+      this.panY = 0
+    } else {
+      const old = Math.max(this.minimum, this.zoom)
+      this.zoom = clamp(old * factor, this.minimum, 2.3)
+      if (this.zoom === this.minimum) return this.fit()
+      if (pointer != null && (this.panX != null || old === this.minimum)) {
+        this.panX = clamp(
+          this.focus + ((pointer - this.w / 2) * (1 - old / this.zoom)) / this.horizontal,
+          location(0),
+          location(end),
+        )
+      }
+    }
+    this.dirty = true
+  }
+  clearBlocks() {
+    for (const g of this.blocks.values()) discard(this.renderer, g)
+    this.blocks.clear()
+    this.first = null
   }
   play(flag) {
     this.running = flag
@@ -87,9 +125,7 @@ export class Flight {
     const key = lanes.map(a => a.slot).join(',')
     if (key !== this.key) {
       this.key = key
-      for (const g of this.blocks.values()) discard(this.renderer, g)
-      this.blocks.clear()
-      this.first = null
+      this.clearBlocks()
     }
     if (!sameBatch) {
       this.team = []
@@ -99,15 +135,24 @@ export class Flight {
     this.multi = lanes.length > 1
     if (pass !== this.pass) {
       this.pass = pass
-      if (!this.multi || !sameBatch) this.seek(0)
+      if (!this.advancing && (!this.multi || !sameBatch)) this.seek(0)
       this.dirty = true
     }
   }
   tick(dt) {
     if (!this.pass || root.hidden || (!this.running && !this.dirty)) return
     if (this.running) {
-      this.phase = Math.min(end, this.phase + (dt * Number($('rate').value)) / 2.5)
-      if (this.phase === end) this.play(false)
+      this.phase += (dt * Number($('rate').value)) / 2.5
+      if (this.phase >= end) {
+        this.advancing = true
+        const more = this.advance()
+        this.advancing = false
+        if (more) this.phase -= end
+        else {
+          this.phase = end
+          this.play(false)
+        }
+      }
     }
     const w = root.clientWidth,
       h = root.clientHeight
@@ -126,15 +171,34 @@ export class Flight {
       this.h = h
       r.size(w, h, Math.min(devicePixelRatio, 1.75))
     }
-    const x = location(t),
-      focus = clamp(x, location(0) + 6, location(end) - 6)
-    const scale = (this.scale = Math.min(w / 22, (h - 60) / 11) * this.zoom)
-    const half = w / scale / 2 / Math.cos(this.yaw)
-    c.left = -w / scale / 2
+    const base = Math.min(w / 22, (h - 60) / 11)
+    const cos = Math.cos(this.yaw)
+    const span = location(end) - location(0)
+    this.minimum = (w * 0.91) / (span * cos * base)
+    const scale = (this.scale = base * Math.max(this.minimum, this.zoom))
+    this.horizontal = scale * cos
+    const half = w / (2 * this.horizontal)
+    // Compress the long axis at distance to keep the sheets readable.
+    const vertical = (this.vertical = Math.max(scale, Math.min(20, base)))
+    const pad = Math.min(span / 2, Math.max(6, half * 0.92))
+    const focus = (this.focus = this.panX ?? clamp(location(t), location(0) + pad, location(end) - pad))
+    const overview = scale < 9
+    if (this.overview !== overview) {
+      this.overview = overview
+      this.clearBlocks()
+    }
+    // Keep enough of the sheet faces in view to see their glow at a distance.
+    const depth = Math.max(scale * Math.sin(this.yaw), Math.min(2.3, this.horizontal * 2.2))
+    const yaw = Math.atan2(depth, this.horizontal)
+    c.left = -w / Math.hypot(this.horizontal, depth) / 2
     c.right = -c.left
-    c.top = h / scale / 2
-    c.bottom = -c.top
-    c.position.set(focus + 120 * Math.sin(this.yaw), 15, 120 * Math.cos(this.yaw))
+    c.top = this.panY + h / vertical / 2
+    c.bottom = this.panY - h / vertical / 2
+    c.position.set(
+      focus + 1000 * Math.sin(yaw),
+      (((125 * scale) / vertical) * Math.sin(this.yaw)) / Math.sin(yaw),
+      1000 * Math.cos(yaw),
+    )
     c.lookAt(focus, 0, 0)
     c.updateProjectionMatrix()
     c.updateMatrixWorld()
@@ -145,7 +209,7 @@ export class Flight {
       this.last = last
       const graphs = []
       for (let i = first; i <= last; i++) {
-        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i, this.lanes))
+        if (!this.blocks.has(i)) this.blocks.set(i, makeBlock(i, this.lanes, overview))
         graphs.push(this.blocks.get(i))
       }
       r.load(...graphs)
@@ -156,6 +220,7 @@ export class Flight {
         }
       }
       this.graphs = graphs
+      canvas.dataset.range = first + '-' + last
     }
     for (const g of this.graphs) {
       if (g.frame === this.pass && g.team === this.team) continue
@@ -164,7 +229,15 @@ export class Flight {
       r.update(g, this.pass, clamp(g.index, 1, N))
       g.frame = this.pass
     }
-    r.draw(c, { phase: t, time: t * 2.5, scale, current: layer, open: 1, playing: true, tracing: true })
+    r.draw(c, {
+      phase: t,
+      time: t * 2.5,
+      scale: overview ? Math.max(10, scale) : scale,
+      current: layer,
+      open: 1,
+      playing: true,
+      tracing: true,
+    })
     this.annotate(t, layer)
   }
   label(text, x, y, z, color, hot = false) {
@@ -208,6 +281,14 @@ export class Flight {
     )
     for (const g of this.graphs) {
       const i = g.index
+      if (this.overview) {
+        const stride = this.scale < 0.8 ? 10 : this.scale < 2 ? 5 : this.scale < 4 ? 2 : 1
+        if (!i || i > N)
+          this.label(i ? 'Output' : 'Input', location(i ? end : 0), 5.4, 0, i ? '#ffd184' : '#65ffed')
+        else if (i === l || i % stride === 0 || (i === 1 && stride < 5))
+          this.label('L' + two(i), center(i), i === l ? -3.8 : 3.8, 0, '#73ffee', i === l)
+        continue
+      }
       if (!i) {
         if (this.multi) {
           for (const { slot, color, pass } of this.lanes)

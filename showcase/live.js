@@ -353,6 +353,12 @@ const drawScene = mountScene(
     $('layer').value = l
     schedule()
   },
+  () => {
+    if (!advanceToken(teamPaths)) return false
+    // Commit the next token and all its agent cards before drawing the new flight.
+    render()
+    return true
+  },
 )
 function drawGrid(frame) {
   const W = map.clientWidth,
@@ -426,27 +432,24 @@ $('replay').onclick = () => {
   $('replay').textContent = 'Stop'
   schedule()
   replayTimer = setInterval(() => {
-    const next = Number($('cursor').value) + 1
-    if (next >= agents[selected].frames.length) {
-      // Shorter answers finish early. Keep the replay moving with a
-      // remaining speaker, then show the lead's separate synthesis.
-      const peer = selected === 4 ? -1 : agents.findIndex((a, i) => i < 4 && a.frames.length > next)
-      if (peer >= 0) selected = peer
-      else if (selected !== 4 && agents[4]?.frames.length) {
-        selected = 4
-        $('cursor').value = 0
-        schedule()
-        return
-      } else {
-        stopReplay()
-        schedule()
-        return
-      }
-    }
-    $('cursor').max = agents[selected].frames.length - 1
-    $('cursor').value = next
+    if (!advanceToken(true)) stopReplay()
     schedule()
   }, 120)
+}
+function advanceToken(team) {
+  let next = Number($('cursor').value) + 1
+  if (next >= agents[selected].frames.length) {
+    if (!team || selected === 4) return false
+    const peer = agents.findIndex((a, i) => i < 4 && a.frames.length > next)
+    if (peer >= 0) selected = peer
+    else if (agents[4]?.frames.length) {
+      selected = 4
+      next = 0
+    } else return false
+  }
+  $('cursor').max = agents[selected].frames.length - 1
+  $('cursor').value = next
+  return true
 }
 $('save').onclick = () => {
   const a = document.createElement('a')

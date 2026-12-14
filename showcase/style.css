@@ -477,7 +477,7 @@ select:hover {
 }
 #flightScene {
   touch-action: none;
-  cursor: ew-resize;
+  cursor: grab;
   mix-blend-mode: screen;
 }
 #flightLabels,
@@ -801,6 +801,7 @@ select:hover {
     gap: 3px 10px;
   }
 }
+#camera #fitFlight,
 #camera #teamPaths {
   width: auto;
   padding: 0 10px;
@@ -831,4 +832,8 @@ select:hover {
 #flight.multi #flightLabels span {
   padding: 1px 3px;
   font-size: 10px;
+}
+
+#flightScene:active {
+  cursor: grabbing;
 }

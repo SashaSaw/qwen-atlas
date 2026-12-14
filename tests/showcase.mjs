@@ -79,6 +79,37 @@ try {
   await paths.waitFor({ state: 'hidden' })
   await p.click('#teamPaths')
   await paths.waitFor()
+  await p.click('#fitFlight')
+  await p.waitForSelector('#flightScene[data-range="0-41"]')
+  await p.screenshot({ path: 'artifacts/showcase-flight-wide.png' })
+  const area = await p.locator('#flightScene').boundingBox()
+  const x = area.x + area.width / 2,
+    y = area.y + area.height / 2
+  await p.mouse.move(x, y)
+  await p.mouse.down()
+  await p.mouse.move(x + 180, y + 60, { steps: 3 })
+  await p.mouse.up()
+  await p.waitForFunction(() => document.querySelector('#flightScene').dataset.range !== '0-41')
+  assert.equal(await p.inputValue('#progress'), '20.65')
+  await p.click('#fitFlight')
+  await p.click('#rewind')
+  await p.selectOption('#rate', '105')
+  await p.click('#playFlight')
+  const elapsed = await p.evaluate(async () => {
+    const start = performance.now()
+    while (Number(document.querySelector('#cursor').value) < 68 && performance.now() - start < 7000)
+      await new Promise(requestAnimationFrame)
+    return performance.now() - start
+  })
+  console.log('Three token flights (ms)', elapsed)
+  assert.ok(elapsed > 2300 && elapsed < 5000)
+  await p.click('#playFlight')
+  assert.equal(await p.textContent('#playFlight'), 'Play')
+  await p.click('#home')
+  await p.locator('#cursor').evaluate(el => {
+    el.value = 65
+    el.dispatchEvent(new Event('input'))
+  })
   await p.click('[data-view=model]')
   const outputs = await p.locator('.answer').allTextContents()
   const replayRates = await p.locator('.rate').allTextContents()

@@ -49,7 +49,7 @@ function passFor(frame) {
   }
 }
 
-export function mountScene(onView, onLayer) {
+export function mountScene(onView, onLayer, advance) {
   let flight
   const flights = []
   fillIcons()
@@ -70,17 +70,19 @@ export function mountScene(onView, onLayer) {
       else tab.removeAttribute('aria-current')
     }
     if (mode === 'flight') {
-      flight ??= new Flight(onLayer)
+      flight ??= new Flight(onLayer, advance)
       flight.dirty = true
       flight.layer = null
     } else flight?.play(false)
     $('flight').hidden = mode !== 'flight'
     $('viewport').hidden = mode === 'grid' || mode === 'flight'
     $('map').hidden = mode !== 'grid'
+    $('fitFlight').hidden = mode !== 'flight'
+    $('home').title = mode === 'flight' ? 'Reset camera and follow token' : 'Reset camera'
     $('camera').hidden = mode === 'grid'
     $('hint').textContent =
       mode === 'flight'
-        ? 'Drag to scrub  ·  Wires group channels  ·  Measured vectors and routes'
+        ? 'Drag to pan  ·  Scroll to zoom  ·  Reset to follow'
         : mode === 'grid'
           ? 'Rows 1–40  ·  Expert IDs 0–255 left to right  ·  Click a row'
           : mode === 'layer'
@@ -92,6 +94,7 @@ export function mountScene(onView, onLayer) {
   }
   for (const tab of views)
     tab.onclick = () => select(tab.dataset.view === mode && mode === 'grid' ? 'model' : tab.dataset.view)
+  $('fitFlight').onclick = () => flight.fit()
   $('out').onclick = () => (mode === 'flight' ? flight.magnify(0.812) : scene.zoom(0.812))
   $('in').onclick = () => (mode === 'flight' ? flight.magnify(1.23) : scene.zoom(1.23))
   $('home').onclick = () => (mode === 'flight' ? flight.magnify(0) : scene.reset())
@@ -102,7 +105,7 @@ export function mountScene(onView, onLayer) {
   })
   let prev = performance.now()
   function animate(now) {
-    const dt = Math.min(0.12, (now - prev) / 1000)
+    const dt = Math.min(mode === 'flight' ? 1 : 0.12, (now - prev) / 1000)
     prev = now
     if (mode === 'flight') flight.tick(dt)
     else if (mode !== 'grid') {

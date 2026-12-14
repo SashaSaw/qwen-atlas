@@ -6,12 +6,14 @@ In Token Flight the colour-coded cards show the exact input and predicted output
 
 ## Run locally
 
+For a new installation, follow the [hardware and setup guide](../QUICKSTART.md#set-up-live-inference). It covers the Metal build, checkpoint download, n-gram multipliers and a short test run.
+
 From the Atlas root, run `npm run showcase`. Open [the dashboard](http://127.0.0.1:4174) when the terminal says Atlas is ready. Stop with Ctrl+C to free GPU memory.
 
 ## Requirements
 
 - Node.js 20.19 or later and the Atlas dependencies installed with `npm ci`. The server uses esbuild to bundle the original Three.js scene, shaders and fonts on startup.
-- Apple Silicon, Xcode command line tools and a built [inferd](https://github.com/Incept5-AI/inferd) Metal tree at `../inferd/backends/metal` with `build/core.metallib`. Tested against commit `a3c1913` on a 48 GB Mac. Set `INFERD_METAL` to override the directory. The adapter depends on this version's internal model API.
+- A compatible Apple Silicon Mac, Xcode with the Metal toolchain for a source build and a built [inferd](https://github.com/Incept5-AI/inferd) Metal tree at `../inferd/backends/metal` with `build/core.metallib`. Tested against commit `a3c1913` on an M4 Pro with 48 GiB of unified memory. Set `INFERD_METAL` to override the directory. The adapter depends on this version's internal model API.
 - The MLX Qwen4-35B-A3B-4bit checkpoint at `~/models/Qwen4-35B-A3B-4bit` prepared for inferd, including its PLE multipliers. Set `ATLAS_MODEL` to override the path. Leave space for the model in memory. The runner maps the n-gram table from disk.
 - The Python environment from the [Atlas recorder instructions](../README.md), including tokenizers. Set `ATLAS_PORT` to change the port.
 

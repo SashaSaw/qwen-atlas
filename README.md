@@ -2,13 +2,19 @@
 
 Explore [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) one token at a time. Rotate a Three.js model of all 40 decoder layers, open a layer and trace its matrix operations, then watch a selected word become the next input.
 
+**[Run on your own hardware](QUICKSTART.md)** · [Watch the recorded team in Token Flight](https://sashasaw.github.io/qwen-atlas/replay/#flight) · [Replay locally without model weights](QUICKSTART.md#run-the-recording-locally)
+
 **Open [index.html](index.html) in a current browser.** This single file includes the visualizer, fonts, shaders, four recordings, weight samples and licenses. It runs offline from disk. You can share just that file. The optional Python recorder needs a separate local checkpoint.
 
 ![The token fox passes through a turquoise input, forty blue and violet decoder sheets and a gold output head. The leading prediction is jumps.](docs/preview.png)
 
 ## Run a team live on Apple Silicon
 
-With the local inferd Metal backend and MLX checkpoint installed, run `npm run showcase` and open [Live routing](http://127.0.0.1:4174). Follow up to four parallel agents and a lead, inspect every token’s expert choices and save the trace. Use [Token flight](http://127.0.0.1:4174/#flight) to replay one input through all 40 expanded layers at 0.1× to 8× speed. See the [showcase guide](showcase/README.md) for setup and measurement details.
+Follow the [live setup guide](QUICKSTART.md#set-up-live-inference) for compatible Macs, the tested inferd revision, the exact Qwen4 checkpoint and verification commands. We tested the live team on an M4 Pro with 48 GiB of unified memory. For other hardware, try the [browser replay](https://sashasaw.github.io/qwen-atlas/replay/) or the [single-prompt CPU recorder](#record-your-own-prompt).
+
+After setup, run `npm run showcase` from the repository root. Wait for **Atlas ready**, open [local Token Flight](http://127.0.0.1:4174/#flight) and press **Run team**. Up to four specialists generate in parallel and the optional Lead combines their notes afterward. **Live** shows the latest routes. For a continuous flight through all 40 layers, tick **Play from first output** before starting the run. Playback goes up to one token per second per active agent.
+
+See the [showcase guide](showcase/README.md) for camera controls, expert routes, memory readings and recording exports.
 
 ## Open a layer in place
 
@@ -84,18 +90,23 @@ Open [the local preview](http://127.0.0.1:4173) and reload after edits. The serv
 | `src/scale.js`, `guide.js` | Parameter map and field guide |
 | `data/` | Model configuration, tensor shapes, weight samples and recorded examples |
 | `scripts/` | Standalone builder, local preview and optional inference recorder |
+| `showcase/` | Live inferd adapter, dashboard and Token Flight |
+| `replay/` | Static team recording, browser player and vector chunks |
 
 ## Record your own prompt
 
-The optional recorder uses a local copy of **mlx-community/Qwen4-35B-A3B-4bit**. Its seven weight files take 32.15 GB. The CPU recorder memory-maps them read-only. It also needs a C compiler and a Python environment with NumPy and Hugging Face Tokenizers. The commands below use a POSIX shell and Python 3.13.
+The optional recorder uses a local copy of **mlx-community/Qwen4-35B-A3B-4bit**. Its seven weight files take 32.15 GB. The CPU recorder memory-maps them read-only. It also needs a C compiler and a Python environment with NumPy and Hugging Face Tokenizers. Use a POSIX shell and Python 3.13. From the repository root, install the dependencies and download the model. If you already prepared the checkpoint for the live team, skip the download and supply its directory to the recorder. The CPU path uses the standalone viewer and does not need inferd or its multiplier file.
 
 ```sh
 python3.13 -m venv .venv
-.venv/bin/python -m pip install -r scripts/requirements.txt
-npm run live -- --model "$HOME/Models/Qwen4-35B-A3B-4bit"
+.venv/bin/python -m pip install -r scripts/requirements.txt huggingface_hub
+.venv/bin/hf download mlx-community/Qwen4-35B-A3B-4bit \
+  --revision 8f55c0174eea7d6ee46ccaefdc1b59b219800209 \
+  --local-dir "$HOME/models/Qwen4-35B-A3B-4bit"
+.venv/bin/python scripts/live.py --model "$HOME/models/Qwen4-35B-A3B-4bit"
 ```
 
-`npm run live` uses that location by default. Visit [the local recorder](http://127.0.0.1:4174), then choose **Example → Record a prompt**. Enter a short prefix of up to 32 input tokens and choose 1–16 new tokens. The server runs one recording at a time and binds to loopback. Save a custom recording before closing the page. The file includes the prompt and generated text.
+The equivalent npm command is `npm run live -- --model "$HOME/models/Qwen4-35B-A3B-4bit"`. Without `--model`, the CPU recorder looks under `~/Models` with a capital M. Stop the team server first or use `--port 4180` and open that port instead. Visit [the local recorder](http://127.0.0.1:4174), then choose **Example → Record a prompt**. Enter a short prefix of up to 32 input tokens and choose 1–16 new tokens. The server runs one recording at a time and binds to loopback. Save a custom recording before closing the page. The file includes the prompt and generated text.
 
 Open the resulting `.qwen.json` from **Example → Local recordings** in any copy of the offline viewer. See [recording and architecture notes](docs/recording.md) for the exact checkpoint, command-line export, numerical conventions and binary layout.
 

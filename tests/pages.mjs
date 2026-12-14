@@ -26,6 +26,11 @@ try {
     )
       errors.push(r.url())
   })
+  // Force playback to reach a chunk boundary on a slow connection.
+  await p.route('**/vectors-17.bin', async route => {
+    await new Promise(resolve => setTimeout(resolve, 3500))
+    await route.continue()
+  })
   await p.goto(url)
   await p.waitForFunction(() => document.querySelector('#status').textContent === 'Recorded run')
   assert.equal(await p.textContent('#rows'), '1,040')
@@ -63,6 +68,10 @@ try {
   )
   await p.screenshot({ path: 'artifacts/showcase-pages-flight.png' })
   const pos = Number(await p.inputValue('#cursor'))
+  await p.click('#playFlight')
+  await p.waitForFunction(() => document.querySelector('#status').textContent === 'Loading vectors')
+  await p.click('#playFlight')
+  await checkPairs()
   await p.click('#playFlight')
   await p.waitForFunction(
     pos =>

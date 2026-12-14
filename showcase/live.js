@@ -187,10 +187,22 @@ $('teamPaths').onclick = () => {
 }
 // Pause the visual clock on an uncached step. An older fetch must never
 // replace the user's current selection after a scrub or agent change.
+function installVectors(frames, values) {
+  for (const f of resident) delete f.vectors
+  resident = frames
+  frames.forEach((f, i) => (f.vectors = values[i]))
+  loading = null
+  $('status').textContent = 'Recorded run'
+}
 function prepareFrames(frames) {
   if (frames.every(f => f.vectors)) {
     loading = null
     $('status').textContent = 'Recorded run'
+    return true
+  }
+  const cached = recording.cached(frames)
+  if (cached) {
+    installVectors(frames, cached)
     return true
   }
   const key = frames.map(f => f.row).join(',')
@@ -201,10 +213,7 @@ function prepareFrames(frames) {
     .vectors(frames)
     .then(values => {
       if (loading !== key) return
-      for (const f of resident) delete f.vectors
-      resident = frames
-      frames.forEach((f, i) => (f.vectors = values[i]))
-      loading = null
+      installVectors(frames, values)
       schedule()
     })
     .catch(err => {
@@ -277,7 +286,7 @@ function render() {
   if (recording && f) {
     const step = selected === 4 ? [f] : team.map(a => a.frames[j]).filter(Boolean)
     if (!prepareFrames(step)) return
-    if (replayTimer) recording.prefetch(f)
+    if (replayTimer || (flying && $('playFlight').textContent === 'Pause')) recording.prefetch(f)
   }
   const lanes =
     together && f
@@ -454,10 +463,11 @@ const drawScene = mountScene(
   },
   () => {
     if (loading !== null) return null
-    if (!advanceToken(teamPaths)) return false
+    const advanced = advanceToken(teamPaths)
+    if (!advanced) return advanced
     // Commit the next token and all its agent cards before drawing the new flight.
     render()
-    return loading === null ? true : null
+    return true
   },
 )
 function drawGrid(frame) {
@@ -538,16 +548,47 @@ $('replay').onclick = () => {
   }, 120)
 }
 function advanceToken(team) {
-  let next = Number($('cursor').value) + 1
+  let next = Number($('cursor').value) + 1,
+    target = selected
   if (next >= agents[selected].frames.length) {
     if (!team || selected === 4) return false
     const peer = agents.findIndex((a, i) => i < 4 && a.frames.length > next)
-    if (peer >= 0) selected = peer
+    if (peer >= 0) target = peer
     else if (agents[4]?.frames.length) {
-      selected = 4
+      target = 4
       next = 0
     } else return false
   }
+  if (recording && flying) {
+    const step =
+      target === 4
+        ? [agents[4].frames[next]]
+        : agents
+            .slice(0, 4)
+            .map(a => a.frames[next])
+            .filter(Boolean)
+    // Keep the playhead and token readout on the same recorded row while
+    // waiting for network data. A paused flight can resume from this point.
+    if (!recording.cached(step)) {
+      $('status').textContent = 'Loading vectors'
+      const request = (loading = recording.vectors(step))
+      request
+        .then(() => {
+          if (loading !== request) return
+          loading = null
+          $('status').textContent = 'Recorded run'
+        })
+        .catch(err => {
+          if (loading !== request) return
+          loading = null
+          $('status').textContent = 'Unavailable'
+          $('error').textContent = err.message
+          drawScene.pauseFlight()
+        })
+      return null
+    }
+  }
+  selected = target
   $('cursor').max = agents[selected].frames.length - 1
   $('cursor').value = next
   return true

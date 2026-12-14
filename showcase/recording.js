@@ -21,6 +21,7 @@ export async function openRecording(manifest) {
         if (bytes.length !== 2 * n) throw Error('Incomplete vector data')
         const values = new Uint16Array(n)
         for (let i = 0; i < n; i++) values[i] = bytes[i] | (bytes[i + n] << 8)
+        request.values = values
         return values
       })
       .catch(err => {
@@ -33,6 +34,14 @@ export async function openRecording(manifest) {
   }
   return {
     events,
+    cached(frames) {
+      const slices = frames.map(f => {
+        const values = chunks.get(Math.floor(f.row / chunkSize))?.values
+        const start = (f.row % chunkSize) * width
+        return values?.subarray(start, start + width)
+      })
+      return slices.every(Boolean) ? slices : null
+    },
     async vectors(frames) {
       return Promise.all(
         frames.map(async f => {

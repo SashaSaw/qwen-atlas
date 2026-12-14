@@ -145,12 +145,6 @@ export class Flight {
     this.dirty = true
   }
   set(pass, lanes) {
-    if (this.buffering) {
-      this.buffering = false
-      this.phase = 0
-      this.dirty = true
-      this.pass = pass
-    }
     const sameBatch =
       this.lanes?.length === lanes.length && lanes.every((a, i) => a.frame === this.lanes[i].frame)
     if (!sameBatch) this.dirty = true
@@ -173,7 +167,6 @@ export class Flight {
   }
   tick(dt) {
     if (!this.pass || root.hidden || (!this.running && !this.dirty)) return
-    if (this.buffering) return
     if (this.running) {
       this.phase += (dt * Number($('rate').value)) / 2.5
       if (this.phase >= end) {
@@ -181,8 +174,7 @@ export class Flight {
         const more = this.advance()
         this.advancing = false
         if (more === null) {
-          this.buffering = true
-          this.phase = end
+          this.phase = end - 1e-6
           return
         }
         if (more) this.phase -= end

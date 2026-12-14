@@ -139,6 +139,7 @@ export function mountScene(onView, onLayer, advance) {
     if (!playing) scene.phase = mode === 'layer' ? 0.75 : 0.08 + (l * 0.84) / 39
     scene.dirty = true
   }
+  draw.pauseFlight = () => flight.play(false)
   draw.seekLayer = l => flight.seek(l + 1 + 0.65)
   return draw
 }

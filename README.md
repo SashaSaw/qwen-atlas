@@ -1,4 +1,6 @@
-# Neural Atlas
+# Neural Atlas · powered by inferd
+
+[github.com/Incept5-AI/inferd](https://github.com/Incept5-AI/inferd)
 
 Explore [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) one token at a time. Rotate a Three.js model of all 40 decoder layers, open a layer and trace its matrix operations, then watch a selected word become the next input.
 
